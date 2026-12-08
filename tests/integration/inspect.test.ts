@@ -4,7 +4,7 @@ import { DittoSession, inspectQuery } from "../../src/ditto/session.js";
 
 scrubEnvForSdk();
 const sdk = await import("@dittolive/ditto");
-const supportsInspection = "expandDQLQuery" in sdk && typeof sdk.expandDQLQuery === "function";
+const supportsInspection = "inspectDQLQuery" in sdk && typeof sdk.inspectDQLQuery === "function";
 
 it.skipIf(!supportsInspection)(
   "snapshots nested Cars INSERT arguments without a store",
@@ -30,7 +30,7 @@ it.skipIf(!supportsInspection)(
 
       args.car._id.locationId = "654321";
 
-      expect(inspection.argumentsSnapshot).toStrictEqual(original);
+      expect(sdk.CBOR.decode(inspection.queryArgumentsCBORData)).toStrictEqual(original);
       expect(inspection.expandedQuery).toBe(
         "INSERT INTO cars DOCUMENTS ({'_id': {'id': '550e8400-e29b-41d4-a716-446655440001'," +
           " 'locationId': '123456'}, 'color': 'blue', 'numUpdates': 0}) ON ID CONFLICT DO UPDATE",

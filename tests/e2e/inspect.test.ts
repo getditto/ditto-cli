@@ -7,7 +7,7 @@ import { scrubEnvForSdk } from "../../src/ditto/sanitize-env.js";
 
 scrubEnvForSdk();
 const sdk = await import("@dittolive/ditto");
-const supportsInspection = "expandDQLQuery" in sdk && typeof sdk.expandDQLQuery === "function";
+const supportsInspection = "inspectDQLQuery" in sdk && typeof sdk.inspectDQLQuery === "function";
 const statement = "EVICT FROM orders WHERE status = :status";
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "dittosh-inspect-"));
 const dataDir = path.join(tempDir, "store");
@@ -1117,7 +1117,9 @@ describe("dittosh dql inspect", () => {
 
       expect(result.exitCode).toBe(3);
       expect(result.stdout).toBe("");
-      expect(result.stderr).toContain("Query inspection requires a Ditto Node.js SDK");
+      expect(result.stderr).toContain(
+        "Query inspection requires a Ditto Node.js SDK that exports inspectDQLQuery.",
+      );
       expect(fs.existsSync(dataDir)).toBe(false);
     },
   );

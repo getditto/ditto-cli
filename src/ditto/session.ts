@@ -82,7 +82,7 @@ export class QueryInspectionUnavailableError extends Error {
   readonly exitCode = 3;
 
   constructor() {
-    super("Query inspection requires a Ditto Node.js SDK that exports expandDQLQuery.");
+    super("Query inspection requires a Ditto Node.js SDK that exports inspectDQLQuery.");
   }
 }
 
@@ -90,13 +90,12 @@ export class QueryInspectionUnavailableError extends Error {
 export async function inspectQuery(
   statement: string,
   args?: InspectionArguments,
-): Promise<{ expandedQuery: string; argumentsSnapshot: InspectionArguments | undefined }> {
-  const argumentsSnapshot = structuredClone(args);
+): Promise<{ expandedQuery: string; queryArgumentsCBORData: Uint8Array }> {
   const sdk = await loadSdk();
-  if (!("expandDQLQuery" in sdk) || typeof sdk.expandDQLQuery !== "function") {
+  if (!("inspectDQLQuery" in sdk) || typeof sdk.inspectDQLQuery !== "function") {
     throw new QueryInspectionUnavailableError();
   }
-  return { expandedQuery: sdk.expandDQLQuery(statement, argumentsSnapshot), argumentsSnapshot };
+  return sdk.inspectDQLQuery(statement, args);
 }
 
 /** DITTOSH_DEBUG → SDK log level: unset/0/false → off, "verbose" → Verbose, anything else → Debug. */

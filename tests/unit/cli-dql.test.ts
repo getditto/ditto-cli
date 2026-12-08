@@ -81,10 +81,7 @@ describe("ditto dql command wiring (mocked SDK boundary)", () => {
   it("passes named arguments to inspection without opening a session", async () => {
     const statement = "EVICT FROM orders WHERE status = :status";
     const expanded = "EVICT FROM orders WHERE status = 'closed'";
-    h.inspectQuery.mockResolvedValue({
-      expandedQuery: expanded,
-      argumentsSnapshot: { status: "closed" },
-    });
+    h.inspectQuery.mockResolvedValue({ expandedQuery: expanded });
 
     await buildProgram().parseAsync([
       "node",
