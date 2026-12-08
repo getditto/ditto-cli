@@ -1,6 +1,8 @@
 import fs from "node:fs";
-import type { DQLQueryArguments } from "@dittolive/ditto";
+import type { DQLQueryArguments, DQLQueryArgumentValue } from "@dittolive/ditto";
 import { expandTilde } from "../config/paths.js";
+
+export type InspectionArguments = DQLQueryArguments | DQLQueryArgumentValue[];
 
 export class ParamError extends Error {
   readonly exitCode = 2;
@@ -15,7 +17,7 @@ export class ParamError extends Error {
  *  - `--args '{"id":1}'`  inline (returned as-is)
  *  - `--args -`           read from stdin (the jq pipeline form)
  *  - `--args @file.json`  read from a file (curl-style)
- * The result is validated by parseParams (must be a JSON object).
+ * The result is validated by parseParams.
  */
 export async function resolveArgsSource(
   value: string | undefined,
@@ -64,22 +66,40 @@ export function parsePositiveInt(
  *  - `-p/--param name=value` (repeatable; value JSON-parsed with string fallback)
  *
  * `-p` values override `--args` keys on conflict.
+ * Inspection also accepts a JSON array, with values in positional order.
  */
 export function parseParams(
   pairs: string[] | undefined,
   argsJson: string | undefined,
-): DQLQueryArguments | undefined {
+): DQLQueryArguments | undefined;
+export function parseParams(
+  pairs: string[] | undefined,
+  argsJson: string | undefined,
+  allowPositional: true,
+): InspectionArguments | undefined;
+export function parseParams(
+  pairs: string[] | undefined,
+  argsJson: string | undefined,
+  allowPositional = false,
+): InspectionArguments | undefined {
   let out: Record<string, unknown> | undefined;
 
   if (argsJson !== undefined) {
+    const expected = allowPositional ? "a JSON object or array" : "a JSON object";
     let parsed: unknown;
     try {
       parsed = JSON.parse(argsJson);
     } catch {
-      throw new ParamError(`--args must be a JSON object, got: ${argsJson}`);
+      throw new ParamError(`--args must be ${expected}, got: ${argsJson}`);
+    }
+    if (allowPositional && Array.isArray(parsed)) {
+      if (pairs?.length) {
+        throw new ParamError("--param cannot be combined with positional --args");
+      }
+      return parsed as DQLQueryArgumentValue[];
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      throw new ParamError(`--args must be a JSON object, got: ${argsJson}`);
+      throw new ParamError(`--args must be ${expected}, got: ${argsJson}`);
     }
     out = parsed as Record<string, unknown>;
   }

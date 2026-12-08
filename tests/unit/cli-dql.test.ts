@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   lockNextOpen: false,
   calls: [] as string[],
   openedDataDir: null as string | null,
+  inspectQuery: vi.fn(),
 }));
 
 vi.mock("../../src/ditto/session.js", async (importOriginal) => {
@@ -34,7 +35,7 @@ vi.mock("../../src/ditto/session.js", async (importOriginal) => {
     }
     async close() {}
   }
-  return { ...mod, DittoSession: FakeSession };
+  return { ...mod, DittoSession: FakeSession, inspectQuery: h.inspectQuery };
 });
 
 const { registerDqlGroup } = await import("../../src/cli/groups/dql/index.js");
@@ -49,6 +50,7 @@ beforeEach(() => {
   h.lockNextOpen = false;
   h.calls = [];
   h.openedDataDir = null;
+  h.inspectQuery.mockReset();
   process.env.DATABASE_ID = "test-app";
   process.env.OFFLINE_TOKEN = "test-token";
   process.exitCode = undefined;
@@ -76,6 +78,48 @@ const stdout = () => outSpy.mock.calls.flat().join("\n");
 const stderr = () => errSpy.mock.calls.flat().join("\n");
 
 describe("ditto dql command wiring (mocked SDK boundary)", () => {
+  it("passes named arguments to inspection without opening a session", async () => {
+    const statement = "EVICT FROM orders WHERE status = :status";
+    const expanded = "EVICT FROM orders WHERE status = 'closed'";
+    h.inspectQuery.mockResolvedValue({
+      expandedQuery: expanded,
+      argumentsSnapshot: { status: "closed" },
+    });
+
+    await buildProgram().parseAsync([
+      "node",
+      "dittosh",
+      "dql",
+      "inspect",
+      statement,
+      "--args",
+      '{"status":"open"}',
+      "--param",
+      "status=closed",
+    ]);
+
+    expect(h.inspectQuery).toHaveBeenCalledExactlyOnceWith(statement, { status: "closed" });
+    expect(h.openedDataDir).toBeNull();
+    expect(stdout()).toBe(expanded);
+  });
+
+  it("rejects malformed inspection arguments before loading the SDK", async () => {
+    await buildProgram().parseAsync([
+      "node",
+      "dittosh",
+      "dql",
+      "inspect",
+      "EVICT FROM orders WHERE status = :status",
+      "--param",
+      "status",
+    ]);
+
+    expect(process.exitCode).toBe(2);
+    expect(stderr()).toContain("--param must be name=value");
+    expect(h.inspectQuery).not.toHaveBeenCalled();
+    expect(h.openedDataDir).toBeNull();
+  });
+
   it("one-shot SELECT renders rows as JSON (non-TTY) and exits 0", async () => {
     h.rows = [{ _id: "1", title: "Alien" }];
     await buildProgram().parseAsync([
