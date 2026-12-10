@@ -39,6 +39,59 @@ async function skillTarball(): Promise<Buffer> {
   return buf;
 }
 
+/** A main-branch snapshot with a skill before its first tagged release. */
+async function preReleaseTarball(prefix: string, files: Record<string, string>): Promise<Buffer> {
+  const src = tmpDataDir(`ditto-${prefix}-tar-src-`);
+  for (const [rel, text] of Object.entries(files)) {
+    const full = path.join(src, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, text, "utf8");
+  }
+  const tgz = path.join(tmpDataDir(`ditto-${prefix}-tar-`), "ditto-skills.tar.gz");
+  await tar.c({ file: tgz, gzip: true, cwd: src }, ["skills"]);
+  const buf = fs.readFileSync(tgz);
+  rmrf(src);
+  rmrf(path.dirname(tgz));
+  return buf;
+}
+
+function rustTarball(): Promise<Buffer> {
+  return preReleaseTarball("rust", {
+    "skills/rust-sdk/SKILL.md": "# rust-sdk\n",
+    "skills/rust-sdk/best-practices.md": "# Rust best practices\n",
+    "skills/rust-sdk/references/setup.md": "# Rust setup\n",
+    "skills/rust-sdk/examples/minimal-app.md": "# Minimal Rust app\n",
+  });
+}
+
+function csharpTarball(): Promise<Buffer> {
+  return preReleaseTarball("csharp", {
+    "skills/csharp-sdk/SKILL.md": "# csharp-sdk\n",
+    "skills/csharp-sdk/README.md": "# .NET SDK skill\n",
+    "skills/csharp-sdk/best-practices.md": "# C# best practices\n",
+    "skills/csharp-sdk/references/setup.md": "# .NET setup\n",
+    "skills/csharp-sdk/examples/minimal-app.md": "# Minimal .NET app\n",
+    "skills/csharp-sdk/assets/common/TaskStore.cs": "public sealed class TaskStore {}\n",
+    "skills/csharp-sdk/assets/templates/console/DittoTasks.csproj.in":
+      '<Project Sdk="Microsoft.NET.Sdk" />\n',
+    "skills/csharp-sdk/assets/templates/console/Program.cs":
+      "// See ../../../../write-dql/SKILL.md for the query syntax.\n",
+  });
+}
+
+function flutterTarball(): Promise<Buffer> {
+  return preReleaseTarball("flutter", {
+    "skills/flutter-sdk/SKILL.md": "# flutter-sdk\n",
+    "skills/flutter-sdk/README.md": "# Flutter SDK skill\n",
+    "skills/flutter-sdk/best-practices.md": "# Flutter best practices\n",
+    "skills/flutter-sdk/references/setup.md":
+      "# Flutter setup\nPlatform permissions: ../../native-app-config/SKILL.md\n",
+    "skills/flutter-sdk/references/widget-integration.md": "# Widgets\n",
+    "skills/flutter-sdk/examples/minimal-app.md": "# Minimal Flutter app\n",
+    "skills/native-app-config/SKILL.md": "# native-app-config\n",
+  });
+}
+
 /**
  * A release-asset-shaped tarball (skills/ at the root) mirroring the
  * agent-skills v0.6.0 JavaScript family: each skill links to its companions
@@ -92,11 +145,12 @@ afterEach(() => {
 
 interface FakeDeps {
   tarball: Buffer;
+  tarballs?: Record<string, Buffer>;
   ref?: string;
   releases?: ReleaseInfo[];
 }
 
-async function buildCli({ tarball, ref = "v9.9.9", releases = [] }: FakeDeps) {
+async function buildCli({ tarball, tarballs = {}, ref = "v9.9.9", releases = [] }: FakeDeps) {
   const program = new Command();
   program.exitOverride();
   program.configureOutput({ writeOut: () => {}, writeErr: () => {} });
@@ -110,7 +164,7 @@ async function buildCli({ tarball, ref = "v9.9.9", releases = [] }: FakeDeps) {
     fetchTarball: async (r: string) => {
       calls.fetchTarball++;
       calls.fetchRefs.push(r);
-      return tarball;
+      return tarballs[r] ?? tarball;
     },
     listReleases: async () => releases,
     home,
@@ -149,6 +203,114 @@ describe("ditto skills add (injected deps)", () => {
     expect(fs.existsSync(path.join(target, "SKILL.md"))).toBe(true);
     expect(fs.existsSync(path.join(target, "references", "lifetimes.md"))).toBe(true);
     expect(process.exitCode).toBeUndefined();
+  });
+
+  it("installs rust-sdk and its files from main before the first tagged Rust release", async () => {
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    const { program, calls } = await buildCli({
+      tarball: await skillTarball(),
+      tarballs: { main: await rustTarball() },
+    });
+    await program.parseAsync(["node", "ditto", "skills", "add", "rust-sdk", "--agent", "claude"]);
+
+    const target = path.join(home, ".claude", "skills", "rust-sdk");
+    expect(process.exitCode).toBeUndefined();
+    expect(fs.existsSync(path.join(target, "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "best-practices.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "references", "setup.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "examples", "minimal-app.md"))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(target, ".dql-skill.json"), "utf8")).ref).toBe(
+      "main",
+    );
+    expect(calls.fetchRefs).toEqual(["v9.9.9", "main"]);
+    expect(stderr()).toContain("Using main for rust-sdk");
+  });
+
+  it("installs csharp-sdk and its nested .NET files from main before a tagged release", async () => {
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    const { program, calls } = await buildCli({
+      tarball: await skillTarball(),
+      tarballs: { main: await csharpTarball() },
+    });
+    await program.parseAsync(["node", "ditto", "skills", "add", "csharp-sdk", "--agent", "claude"]);
+
+    const target = path.join(home, ".claude", "skills", "csharp-sdk");
+    expect(process.exitCode).toBeUndefined();
+    expect(fs.existsSync(path.join(target, "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "README.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "best-practices.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "references", "setup.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "examples", "minimal-app.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "assets", "common", "TaskStore.cs"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, "assets", "templates", "console", "DittoTasks.csproj.in")),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(target, "assets", "templates", "console", "Program.cs"))).toBe(
+      true,
+    );
+    expect(JSON.parse(fs.readFileSync(path.join(target, ".dql-skill.json"), "utf8")).ref).toBe(
+      "main",
+    );
+    expect(calls.fetchRefs).toEqual(["v9.9.9", "main"]);
+    expect(stderr()).toContain("Using main for csharp-sdk");
+  });
+
+  it("installs flutter-sdk and its native-app-config companion from main", async () => {
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    const { program, calls } = await buildCli({
+      tarball: await skillTarball(),
+      tarballs: { main: await flutterTarball() },
+    });
+    await program.parseAsync([
+      "node",
+      "ditto",
+      "skills",
+      "add",
+      "flutter-sdk",
+      "--agent",
+      "claude",
+    ]);
+
+    const skillsDir = path.join(home, ".claude", "skills");
+    const target = path.join(skillsDir, "flutter-sdk");
+    expect(process.exitCode).toBeUndefined();
+    expect(fs.existsSync(path.join(target, "SKILL.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "README.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "best-practices.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "references", "setup.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "references", "widget-integration.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "examples", "minimal-app.md"))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(target, ".dql-skill.json"), "utf8")).ref).toBe(
+      "main",
+    );
+    expect(fs.existsSync(path.join(skillsDir, "native-app-config", "SKILL.md"))).toBe(true);
+    expect(calls.fetchRefs).toEqual(["v9.9.9", "main"]);
+    expect(stderr()).toContain("Using main for flutter-sdk");
+    expect(stderr()).toContain("flutter-sdk links to companion skill native-app-config");
+  });
+
+  it("does not fall back to main when an explicit ref lacks rust-sdk", async () => {
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    const { program, calls } = await buildCli({
+      tarball: await skillTarball(),
+      tarballs: { main: await rustTarball() },
+    });
+    await program.parseAsync([
+      "node",
+      "ditto",
+      "skills",
+      "add",
+      "rust-sdk",
+      "--agent",
+      "claude",
+      "--ref",
+      "v9.9.9",
+    ]);
+
+    expect(process.exitCode).toBe(2);
+    expect(calls.fetchRefs).toEqual(["v9.9.9"]);
+    expect(stderr()).toContain("unknown skill 'rust-sdk'");
+    expect(fs.existsSync(path.join(home, ".claude", "skills", "rust-sdk"))).toBe(false);
   });
 
   it("--skill still works as a deprecated alias of the positional", async () => {

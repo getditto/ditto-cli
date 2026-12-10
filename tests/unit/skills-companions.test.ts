@@ -46,6 +46,41 @@ describe("linkedSkills", () => {
       "native-app-config",
     ]);
   });
+
+  it("finds sibling links in Rust source files", () => {
+    const dirs = skills({
+      "rust-sdk": { "examples/minimal.rs": "// See ../write-dql/SKILL.md for the query.\n" },
+      "write-dql": { "SKILL.md": "# dql" },
+    });
+    expect(linkedSkills(dirs.get("rust-sdk")!, "rust-sdk", new Set(dirs.keys()))).toEqual([
+      "write-dql",
+    ]);
+  });
+
+  it("finds sibling links in C# source files", () => {
+    const dirs = skills({
+      "csharp-sdk": {
+        "assets/templates/console/Program.cs":
+          "// See ../../../../write-dql/SKILL.md for the query syntax.\n",
+      },
+      "write-dql": { "SKILL.md": "# dql" },
+    });
+    expect(linkedSkills(dirs.get("csharp-sdk")!, "csharp-sdk", new Set(dirs.keys()))).toEqual([
+      "write-dql",
+    ]);
+  });
+
+  it("finds sibling links in Dart source files", () => {
+    const dirs = skills({
+      "flutter-sdk": {
+        "assets/lib/main.dart": "// See ../../../write-dql/SKILL.md for the query.\n",
+      },
+      "write-dql": { "SKILL.md": "# dql" },
+    });
+    expect(linkedSkills(dirs.get("flutter-sdk")!, "flutter-sdk", new Set(dirs.keys()))).toEqual([
+      "write-dql",
+    ]);
+  });
 });
 
 describe("withCompanions", () => {

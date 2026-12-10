@@ -84,6 +84,16 @@ export function sdkDebugLevel(value: string | undefined): "Debug" | "Verbose" | 
   return v === "verbose" ? "Verbose" : "Debug";
 }
 
+/** Native callbacks do not keep Node alive while an SDK promise is pending. */
+async function withNativeCallbackKeepAlive<T>(operation: () => Promise<T>): Promise<T> {
+  const keepAlive = setInterval(() => {}, 2_147_483_647);
+  try {
+    return await operation();
+  } finally {
+    clearInterval(keepAlive);
+  }
+}
+
 export class DittoSession {
   private constructor(private readonly ditto: sdk.Ditto) {}
 
@@ -162,7 +172,8 @@ export class DittoSession {
 
   /** Execute one DQL statement (the SDK accepts exactly one per call, no trailing ";"). */
   async execute(statement: string, args?: sdk.DQLQueryArguments): Promise<sdk.QueryResult> {
-    return this.ditto.store.execute(statement, args);
+    // SDK 5.3.0-rc.5 can otherwise exit with an unsettled top-level await.
+    return withNativeCallbackKeepAlive(() => this.ditto.store.execute(statement, args));
   }
 
   /** Copy an attachment (e.g. a support bundle .tar) to a file. */
@@ -196,6 +207,6 @@ export class DittoSession {
   }
 
   async close(): Promise<void> {
-    await this.ditto.close();
+    await withNativeCallbackKeepAlive(() => this.ditto.close());
   }
 }

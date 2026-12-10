@@ -141,6 +141,47 @@ next to the skill files — that's what `list`/`update` read.
   Expect: row `skill: "swift-sdk"`, files at
   `/tmp/mt-skills/.claude/skills/swift-sdk/`. Exit 0.
 
+- [ ] **Install the Rust skill before its first tagged release**
+  ```bash
+  dittosh skills add rust-sdk --project /tmp/mt-skills --agent claude
+  ```
+  Expect: if the latest release does not yet contain `rust-sdk`, stderr shows
+  `rust-sdk is not in <tag>; checking main…` followed by `Using main for rust-sdk`.
+  The installed marker has `ref: "main"`; `SKILL.md`, `best-practices.md`,
+  `references/setup.md`, and `examples/minimal-app.md` are present. Repeating with
+  `--ref <tag-without-rust>` fails with `unknown skill 'rust-sdk'` and does not fetch
+  `main`. Once a tagged release includes Rust, the normal latest-release path is used.
+
+- [ ] **Install the .NET skill before its first tagged release**
+  ```bash
+  dittosh skills add csharp-sdk --project /tmp/mt-skills --agent claude
+  ```
+  Expect: if the latest release does not yet contain `csharp-sdk`, stderr shows
+  `csharp-sdk is not in <tag>; checking main…` followed by
+  `Using main for csharp-sdk`. The installed marker has `ref: "main"`;
+  `SKILL.md`, `best-practices.md`, `references/setup.md`,
+  `examples/minimal-app.md`, and nested C# app-template files under `assets/`
+  (for example `assets/templates/console/Program.cs`) are present. Repeating
+  with `--ref <tag-without-csharp-sdk>` fails with
+  `unknown skill 'csharp-sdk'` and does not fetch `main`. Once a tagged release
+  includes .NET, the normal latest-release path is used.
+
+- [ ] **Install the Flutter skill before its first tagged release**
+  ```bash
+  dittosh skills add flutter-sdk --project /tmp/mt-skills --agent claude
+  ```
+  Expect: if the latest release does not yet contain `flutter-sdk`, stderr shows
+  `flutter-sdk is not in <tag>; checking main…` followed by
+  `Using main for flutter-sdk`, then
+  `flutter-sdk links to companion skill native-app-config`. Two rows:
+  `flutter-sdk` and `native-app-config` (`companion of flutter-sdk`), both with
+  `ref: "main"`. `SKILL.md`, `README.md`, `best-practices.md`,
+  `references/setup.md`, `references/widget-integration.md`, and
+  `examples/minimal-app.md` are present. Repeating with
+  `--ref <tag-without-flutter-sdk>` fails with `unknown skill 'flutter-sdk'`
+  and does not fetch `main`. Once a tagged release includes Flutter, the
+  normal latest-release path is used.
+
 - [ ] **Install everything**
   ```bash
   dittosh skills add --all --project /tmp/mt-skills --agent claude
