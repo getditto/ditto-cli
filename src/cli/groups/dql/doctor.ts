@@ -12,7 +12,7 @@ export interface DoctorCheck {
   detail: string;
 }
 
-/** Native matrix of @dittolive/ditto@5.3.0-rc.5 (verified from the npm package). */
+/** Native matrix of @dittolive/ditto@5.3.0 (verified from the npm package). */
 const SUPPORTED: Record<string, string[]> = {
   darwin: ["arm64"],
   linux: ["x64", "arm64"],

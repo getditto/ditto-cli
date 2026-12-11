@@ -172,7 +172,7 @@ export class DittoSession {
 
   /** Execute one DQL statement (the SDK accepts exactly one per call, no trailing ";"). */
   async execute(statement: string, args?: sdk.DQLQueryArguments): Promise<sdk.QueryResult> {
-    // SDK 5.3.0-rc.5 can otherwise exit with an unsettled top-level await.
+    // SDK 5.3.0 can otherwise exit with an unsettled top-level await.
     return withNativeCallbackKeepAlive(() => this.ditto.store.execute(statement, args));
   }
 

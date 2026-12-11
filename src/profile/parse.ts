@@ -4,7 +4,7 @@
  * shape is not a stable upstream contract (see spec risks). Field names
  * verified against SDK 5.1.0 (Spike C), re-verified on SDK 5.2.0 (which adds
  * `stor` phase time, `yields` counters, `documentsSkipped`, and `nlJoin.inner`
- * subplans), and on SDK 5.3.0-rc.5 (whose `authorise` operator uses `child`),
+ * subplans), and on SDK 5.3.0 (whose `authorise` operator uses `child`),
  * and kept in parity with the Ditto VS Code extension's parser.
  */
 

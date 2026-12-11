@@ -240,7 +240,7 @@ hard error — and the error itself tells you what to do next.
   dittosh version
   dittosh version --format json | jq '.ditto_sdk'
   ```
-  Expect: aligned key/value list; the JSON form reports `"5.3.0-rc.5"`.
+  Expect: aligned key/value list; the JSON form reports `"5.3.0"`.
 
 - [ ] **Collections**
   ```bash
