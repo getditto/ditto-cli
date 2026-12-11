@@ -29,6 +29,7 @@ const DEFAULT_SUBCOMMANDS: Record<string, { exec: string; known: Set<string> }> 
     exec: "exec",
     known: new Set([
       "exec",
+      "inspect",
       "doctor",
       "collections",
       "indexes",

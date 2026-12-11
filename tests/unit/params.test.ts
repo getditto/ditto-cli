@@ -66,6 +66,16 @@ describe("parseParams", () => {
       expect(() => parseParams(undefined, bad)).toThrow(ParamError);
     }
   });
+
+  it("parses positional --args for inspection", () => {
+    expect(parseParams([], '["order-1"]', true)).toEqual(["order-1"]);
+  });
+
+  it("rejects named --param pairs with positional --args for inspection", () => {
+    expect(() => parseParams(["id=order-1"], '["parent-2"]', true)).toThrow(
+      "--param cannot be combined with positional --args",
+    );
+  });
 });
 
 describe("resolveArgsSource", () => {
