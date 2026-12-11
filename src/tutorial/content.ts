@@ -678,7 +678,9 @@ dittosh skills versions
 `),
         text(`
 Choose the command for your tool. Each example installs the latest skills release
-into this practice project, rather than your global agent configuration:
+into this practice project, rather than your global agent configuration. A skill that
+has not yet appeared in a tagged release, such as \`rust-sdk\` or \`csharp-sdk\`, is
+fetched from \`main\`:
 `),
         shManual(`
 # Claude Code: DQL guidance
@@ -689,6 +691,12 @@ dittosh skills add swift-sdk --agent codex --project "$DITTOSH_TUTORIAL/agent-pr
 
 # Antigravity: Kotlin SDK guidance
 dittosh skills add kotlin-sdk --agent antigravity --project "$DITTOSH_TUTORIAL/agent-project"
+
+# OpenCode: Rust SDK guidance
+dittosh skills add rust-sdk --agent opencode --project "$DITTOSH_TUTORIAL/agent-project"
+
+# Claude Code: .NET SDK guidance
+dittosh skills add csharp-sdk --agent claude --project "$DITTOSH_TUTORIAL/agent-project"
 
 # Claude Code: JavaScript and TypeScript guidance (Node.js, web, React Native, Expo)
 dittosh skills add js-sdk --agent claude --project "$DITTOSH_TUTORIAL/agent-project"

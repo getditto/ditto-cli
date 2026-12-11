@@ -4,7 +4,8 @@
  * shape is not a stable upstream contract (see spec risks). Field names
  * verified against SDK 5.1.0 (Spike C), re-verified on SDK 5.2.0 (which adds
  * `stor` phase time, `yields` counters, `documentsSkipped`, and `nlJoin.inner`
- * subplans), and kept in parity with the Ditto VS Code extension's parser.
+ * subplans), and on SDK 5.3.0 (whose `authorise` operator uses `child`),
+ * and kept in parity with the Ditto VS Code extension's parser.
  */
 
 export interface ProfileTimes {
@@ -175,11 +176,13 @@ function parsePlanNode(node: Record<string, unknown>): PlanNode {
   const children = Array.isArray(node.children)
     ? (node.children as unknown[]).filter(isRecord).map((c) => parsePlanNode(c))
     : [];
+  const child = isPlanNode(node.child) ? parsePlanNode(node.child) : undefined;
+  if (child) children.push(child);
 
   const attributes: [string, unknown][] = [];
   const subplans: { key: string; plan: PlanNode }[] = [];
   for (const [k, v] of Object.entries(node)) {
-    if (RESERVED.has(k)) continue;
+    if (RESERVED.has(k) || (k === "child" && child)) continue;
     if (isPlanNode(v)) subplans.push({ key: k, plan: parsePlanNode(v) });
     else attributes.push([k, v]);
   }

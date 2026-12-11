@@ -4,6 +4,7 @@ import path from "node:path";
 import { isBogusDataDir, resolveDataDir } from "../../../config/paths.js";
 import type { Identity } from "../../../identity/token.js";
 import { daysUntilExpiry, loadIdentity } from "../../../identity/token.js";
+import { DITTO_SDK_VERSION } from "../../version.js";
 
 export interface DoctorCheck {
   ok: boolean;
@@ -11,7 +12,7 @@ export interface DoctorCheck {
   detail: string;
 }
 
-/** Native matrix of @dittolive/ditto@5.2.0 (verified from the npm tarball). */
+/** Native matrix of @dittolive/ditto@5.3.0 (verified from the npm package). */
 const SUPPORTED: Record<string, string[]> = {
   darwin: ["arm64"],
   linux: ["x64", "arm64"],
@@ -55,7 +56,7 @@ export async function collectDoctorChecks(opts: DoctorOptions = {}): Promise<Doc
     label: "platform",
     detail: platformOk
       ? `${platform}/${arch} supported`
-      : `${platform}/${arch} is not supported by the Ditto Node SDK 5.2.0 (supported: macOS arm64, Linux x64/arm64, Windows x64)`,
+      : `${platform}/${arch} is not supported by the Ditto Node SDK ${DITTO_SDK_VERSION} (supported: macOS arm64, Linux x64/arm64, Windows x64)`,
   });
 
   const nodeMajor = Number(nodeVersion.split(".")[0]);

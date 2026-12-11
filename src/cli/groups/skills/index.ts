@@ -110,6 +110,26 @@ async function downloadBundle(deps: SkillsDeps, ref: string): Promise<Bundle | n
   }
 }
 
+/**
+ * New skills can land on main before the next tagged bundle. Use main only when
+ * the requested skill is absent from the default release; explicit refs stay exact.
+ */
+async function downloadBundleForSkill(
+  deps: SkillsDeps,
+  bundle: Bundle,
+  skillName: string,
+  allowMainFallback: boolean,
+): Promise<Bundle | null> {
+  if (!allowMainFallback || bundle.ref === "main" || bundle.available.includes(skillName)) {
+    return bundle;
+  }
+  note(`${skillName} is not in ${bundle.ref}; checking main…`);
+  const main = await downloadBundle(deps, "main");
+  if (!main?.available.includes(skillName)) return bundle;
+  note(`Using main for ${skillName} (not yet in a tagged skills release)`);
+  return main;
+}
+
 interface NameOpts {
   skill?: string;
   all: boolean;
@@ -121,7 +141,7 @@ export function registerSkillsGroup(
   deps: SkillsDeps = realDeps,
 ): void {
   skills.description(
-    "Install Ditto agent skills (DQL, Swift, Kotlin, JavaScript, …) into AI coding agents",
+    "Install Ditto agent skills (DQL, Swift, Kotlin, JavaScript, Flutter, Rust, .NET, …) into AI coding agents",
   );
 
   skills
@@ -184,8 +204,12 @@ export function registerSkillsGroup(
 
         const bundleRef = await resolveTargetRef(deps, opts.ref);
         if (!bundleRef) return;
-        const bundle = await downloadBundle(deps, bundleRef);
+        let bundle = await downloadBundle(deps, bundleRef);
         if (!bundle) return;
+        if (skillName) {
+          bundle = await downloadBundleForSkill(deps, bundle, skillName, !opts.ref);
+          if (!bundle) return;
+        }
 
         let names: string[];
         let companions = new Set<string>();

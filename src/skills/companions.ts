@@ -13,7 +13,7 @@ import path from "node:path";
  */
 
 /** Text files worth scanning for links. Assets like images are skipped. */
-const TEXT_FILE = /\.(md|mdx|txt|json|ya?ml|js|mjs|cjs|ts|tsx|jsx|swift|kt|kts)$/i;
+const TEXT_FILE = /\.(md|mdx|txt|json|ya?ml|js|mjs|cjs|ts|tsx|jsx|swift|kt|kts|rs|cs|dart)$/i;
 
 /** `../<name>/` — one or more `../` segments followed by a directory name. */
 const SIBLING_LINK = /(?:\.\.\/)+([a-z0-9][a-z0-9-]*)\//g;

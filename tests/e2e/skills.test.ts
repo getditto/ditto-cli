@@ -23,7 +23,7 @@ interface RunResult {
   stderr: string;
 }
 
-/** Build a real codeload-shaped fixture tarball with three skills. */
+/** Build a real codeload-shaped fixture tarball with six skills. */
 async function makeFixture(): Promise<string> {
   const src = tmpDataDir("ditto-e2e-tar-src-");
   const root = "getditto-agent-skills-fixture";
@@ -40,6 +40,22 @@ async function makeFixture(): Promise<string> {
   writeSkill("write-dql", { "references/indexing.md": "# indexing\n" });
   writeSkill("swift-sdk", { "references/lifetimes.md": "# lifetimes\n" });
   writeSkill("kotlin-sdk");
+  writeSkill("rust-sdk", {
+    "references/setup.md": "# Rust setup\n",
+    "examples/minimal-app.md": "# Minimal Rust app\n",
+  });
+  writeSkill("csharp-sdk", {
+    "references/setup.md": "# .NET setup\n",
+    "examples/minimal-app.md": "# Minimal .NET app\n",
+    "assets/common/TaskStore.cs": "public sealed class TaskStore {}\n",
+    "assets/templates/console/DittoTasks.csproj.in": '<Project Sdk="Microsoft.NET.Sdk" />\n',
+    "assets/templates/console/Program.cs": "// Console template\n",
+  });
+  writeSkill("flutter-sdk", {
+    "references/setup.md": "# Flutter setup\n",
+    "references/widget-integration.md": "# Widgets\n",
+    "examples/minimal-app.md": "# Minimal Flutter app\n",
+  });
   const tgz = path.join(tmpDataDir("ditto-e2e-tar-"), "fixture.tar.gz");
   await tar.c({ file: tgz, cwd: src }, [root]);
   rmrf(src);
@@ -144,12 +160,61 @@ describe("e2e: ditto skills (fixture tarball seam)", () => {
       );
       expect(fs.existsSync(path.join(proj, ".claude", "skills", "kotlin-sdk"))).toBe(false);
 
+      const rust = (await cli(
+        ["skills", "add", "rust-sdk", "--agent", "claude", "--project", proj],
+        { DITTOSH_SKILLS_TARBALL: tgz, HOME: home },
+      )) as unknown as RunResult;
+      expect(rust.exitCode).toBe(0);
+      const rustTarget = path.join(proj, ".claude", "skills", "rust-sdk");
+      expect(fs.existsSync(path.join(rustTarget, "SKILL.md"))).toBe(true);
+      expect(fs.existsSync(path.join(rustTarget, "references", "setup.md"))).toBe(true);
+      expect(fs.existsSync(path.join(rustTarget, "examples", "minimal-app.md"))).toBe(true);
+
+      const csharp = (await cli(
+        ["skills", "add", "csharp-sdk", "--agent", "claude", "--project", proj],
+        { DITTOSH_SKILLS_TARBALL: tgz, HOME: home },
+      )) as unknown as RunResult;
+      expect(csharp.exitCode).toBe(0);
+      const csharpTarget = path.join(proj, ".claude", "skills", "csharp-sdk");
+      expect(fs.existsSync(path.join(csharpTarget, "SKILL.md"))).toBe(true);
+      expect(fs.existsSync(path.join(csharpTarget, "references", "setup.md"))).toBe(true);
+      expect(fs.existsSync(path.join(csharpTarget, "examples", "minimal-app.md"))).toBe(true);
+      expect(fs.existsSync(path.join(csharpTarget, "assets", "common", "TaskStore.cs"))).toBe(true);
+      expect(
+        fs.existsSync(
+          path.join(csharpTarget, "assets", "templates", "console", "DittoTasks.csproj.in"),
+        ),
+      ).toBe(true);
+      expect(
+        fs.existsSync(path.join(csharpTarget, "assets", "templates", "console", "Program.cs")),
+      ).toBe(true);
+
+      const flutter = (await cli(
+        ["skills", "add", "flutter-sdk", "--agent", "claude", "--project", proj],
+        { DITTOSH_SKILLS_TARBALL: tgz, HOME: home },
+      )) as unknown as RunResult;
+      expect(flutter.exitCode).toBe(0);
+      const flutterTarget = path.join(proj, ".claude", "skills", "flutter-sdk");
+      expect(fs.existsSync(path.join(flutterTarget, "SKILL.md"))).toBe(true);
+      expect(fs.existsSync(path.join(flutterTarget, "references", "setup.md"))).toBe(true);
+      expect(fs.existsSync(path.join(flutterTarget, "references", "widget-integration.md"))).toBe(
+        true,
+      );
+      expect(fs.existsSync(path.join(flutterTarget, "examples", "minimal-app.md"))).toBe(true);
+
       const all = (await cli(
         ["skills", "add", "--all", "--agent", "claude", "--project", proj, "--force"],
         { DITTOSH_SKILLS_TARBALL: tgz, HOME: home },
       )) as unknown as RunResult;
       expect(all.exitCode).toBe(0);
-      for (const name of ["write-dql", "swift-sdk", "kotlin-sdk"]) {
+      for (const name of [
+        "write-dql",
+        "swift-sdk",
+        "kotlin-sdk",
+        "rust-sdk",
+        "csharp-sdk",
+        "flutter-sdk",
+      ]) {
         expect(fs.existsSync(path.join(proj, ".claude", "skills", name, "SKILL.md"))).toBe(true);
       }
 
@@ -263,12 +328,42 @@ describe("e2e: ditto skills companions", () => {
     };
     write("skills/js-node/SKILL.md", "See [js-sdk](../js-sdk/SKILL.md).\n");
     write("skills/js-sdk/SKILL.md", "# js-sdk\n");
+    write("skills/csharp-sdk/SKILL.md", "# csharp-sdk\n");
+    write(
+      "skills/csharp-sdk/assets/templates/console/Program.cs",
+      "// See ../../../../write-dql/SKILL.md for the query syntax.\n",
+    );
     write("skills/write-dql/SKILL.md", "# write-dql\n");
     const tgz = path.join(tmpDataDir("ditto-e2e-js-"), "ditto-skills.tar.gz");
     await tar.c({ file: tgz, gzip: true, cwd: src }, ["skills"]);
     rmrf(src);
     return tgz;
   }
+
+  it("discovers companion skills linked from C# source files", async () => {
+    const tgz = await companionFixture();
+    const proj = tmpDataDir("ditto-e2e-proj-");
+    const home = tmpDataDir("ditto-e2e-home-");
+    try {
+      const add = (await cli(
+        ["skills", "add", "csharp-sdk", "--agent", "claude", "--project", proj, "--format", "json"],
+        { DITTOSH_SKILLS_TARBALL: tgz, HOME: home },
+      )) as unknown as RunResult;
+      expect(add.exitCode).toBe(0);
+      const rows = JSON.parse(add.stdout) as { skill: string; status: string; detail: string }[];
+      expect(rows.map((r) => [r.skill, r.status])).toEqual([
+        ["csharp-sdk", "installed"],
+        ["write-dql", "installed"],
+      ]);
+      expect(rows[1]!.detail).toBe("companion of csharp-sdk");
+      expect(add.stderr).toContain("csharp-sdk links to companion skill write-dql");
+      expect(fs.existsSync(path.join(proj, ".claude", "skills", "js-sdk"))).toBe(false);
+    } finally {
+      rmrf(proj);
+      rmrf(home);
+      rmrf(path.dirname(tgz));
+    }
+  });
 
   it("add installs linked skills; --no-deps installs only the named one", async () => {
     const tgz = await companionFixture();

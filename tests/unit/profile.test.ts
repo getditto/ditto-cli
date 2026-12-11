@@ -115,6 +115,27 @@ describe("parseProfileItem (SDK 5.1+ stats: stor, yields, skipped, subplans)", (
     expect(node.attributes.map(([k]) => k)).toEqual(["desc"]);
   });
 
+  it("parses the SDK 5.3 singular child as an unlabeled plan child", () => {
+    const node = withStats(
+      { phaseTimes: { exec: 1 } },
+      {
+        child: {
+          "#operator": "sequence",
+          children: [{ "#operator": "scan" }, { "#operator": "filter" }],
+        },
+      },
+    );
+    expect(node.children.map((child) => child.name)).toEqual(["sequence"]);
+    expect(node.subplans).toBeUndefined();
+    expect(node.attributes.map(([key]) => key)).not.toContain("child");
+    expect(annotatePlan(node).map((entry) => entry.node.name)).toEqual([
+      "fetch",
+      "sequence",
+      "scan",
+      "filter",
+    ]);
+  });
+
   it("parses envelope directives", () => {
     expect(parseProfileItem(wrappedRow)!.directives).toEqual({ "#profile": true });
   });
