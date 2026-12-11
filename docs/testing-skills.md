@@ -35,7 +35,7 @@ next to the skill files — that's what `list`/`update` read.
   dittosh skills add --project /tmp/mt-skills --agent claude,opencode
   ```
   Expect (piped → JSON): one row per agent with `status: "installed"`,
-  `ref: "main"`, and `where` pointing at `/tmp/mt-skills/.claude/skills/write-dql`
+  `ref: "v0.7.0"` (the latest agent-skills release), and `where` pointing at `/tmp/mt-skills/.claude/skills/write-dql`
   and `/tmp/mt-skills/.agents/skills/write-dql`. Progress
   (`Resolving…`/`Fetching…`) on **stderr**. Exit 0.
 
@@ -51,7 +51,7 @@ next to the skill files — that's what `list`/`update` read.
   dittosh skills add --project /tmp/mt-skills --agent claude
   ```
   Expect: `status: "skipped"`, detail
-  `already installed (main) — pass --force to overwrite`. Exit 0.
+  `already installed (v0.7.0) — pass --force to overwrite`. Exit 0.
 
 - [ ] **`--force` overwrites**
   ```bash
@@ -87,8 +87,8 @@ next to the skill files — that's what `list`/`update` read.
   ```bash
   dittosh skills list --project /tmp/mt-skills
   ```
-  Expect (piped → JSON): rows for claude + opencode with `skill: "dql"`,
-  `ref: "main"`, an ISO `installed` timestamp, `channel: "project"`, and the
+  Expect (piped → JSON): rows for claude + opencode with `skill: "write-dql"`,
+  `ref: "v0.7.0"`, an ISO `installed` timestamp, `channel: "project"`, and the
   install paths.
 
 - [ ] **Empty project reports nothing without breaking JSON**
@@ -113,7 +113,7 @@ next to the skill files — that's what `list`/`update` read.
   ```bash
   dittosh skills update --project /tmp/mt-skills
   ```
-  Expect: `all dql installs already on main`. No re-download (no
+  Expect: `all installed skills are already on v0.7.0`. No re-download (no
   `Fetching…` line). Exit 0.
 
 - [ ] **Nothing installed → nothing to update**
@@ -125,12 +125,12 @@ next to the skill files — that's what `list`/`update` read.
 
 - [ ] **Stale install gets refreshed** (optional — simulate by editing a
   marker): change `"ref"` in
-  `/tmp/mt-skills/.claude/skills/dql/.dql-skill.json` to `"old-ref"`, then:
+  `/tmp/mt-skills/.claude/skills/write-dql/.dql-skill.json` to `"old-ref"`, then:
   ```bash
   dittosh skills update --project /tmp/mt-skills
   ```
   Expect: the claude row shows `status: "updated"` with detail
-  `old-ref → main`; opencode (still current) is untouched.
+  `old-ref → v0.7.0`; opencode (still current) is untouched.
 
 ## 4. Multi-skill, versions & pinning (new)
 
@@ -141,53 +141,47 @@ next to the skill files — that's what `list`/`update` read.
   Expect: row `skill: "swift-sdk"`, files at
   `/tmp/mt-skills/.claude/skills/swift-sdk/`. Exit 0.
 
-- [ ] **Install the Rust skill before its first tagged release**
-  ```bash
-  dittosh skills add rust-sdk --project /tmp/mt-skills --agent claude
-  ```
-  Expect: if the latest release does not yet contain `rust-sdk`, stderr shows
-  `rust-sdk is not in <tag>; checking main…` followed by `Using main for rust-sdk`.
-  The installed marker has `ref: "main"`; `SKILL.md`, `best-practices.md`,
-  `references/setup.md`, and `examples/minimal-app.md` are present. Repeating with
-  `--ref <tag-without-rust>` fails with `unknown skill 'rust-sdk'` and does not fetch
-  `main`. Once a tagged release includes Rust, the normal latest-release path is used.
-
-- [ ] **Install the .NET skill before its first tagged release**
-  ```bash
-  dittosh skills add csharp-sdk --project /tmp/mt-skills --agent claude
-  ```
-  Expect: if the latest release does not yet contain `csharp-sdk`, stderr shows
-  `csharp-sdk is not in <tag>; checking main…` followed by
-  `Using main for csharp-sdk`. The installed marker has `ref: "main"`;
-  `SKILL.md`, `best-practices.md`, `references/setup.md`,
-  `examples/minimal-app.md`, and nested C# app-template files under `assets/`
-  (for example `assets/templates/console/Program.cs`) are present. Repeating
-  with `--ref <tag-without-csharp-sdk>` fails with
-  `unknown skill 'csharp-sdk'` and does not fetch `main`. Once a tagged release
-  includes .NET, the normal latest-release path is used.
-
-- [ ] **Install the Flutter skill before its first tagged release**
+- [ ] **Install the Flutter, Rust, and .NET skills (agent-skills v0.7.0+)**
   ```bash
   dittosh skills add flutter-sdk --project /tmp/mt-skills --agent claude
+  dittosh skills add rust-sdk --project /tmp/mt-skills --agent claude
+  dittosh skills add csharp-sdk --project /tmp/mt-skills --agent claude
   ```
-  Expect: if the latest release does not yet contain `flutter-sdk`, stderr shows
-  `flutter-sdk is not in <tag>; checking main…` followed by
-  `Using main for flutter-sdk`, then
-  `flutter-sdk links to companion skill native-app-config`. Two rows:
-  `flutter-sdk` and `native-app-config` (`companion of flutter-sdk`), both with
-  `ref: "main"`. `SKILL.md`, `README.md`, `best-practices.md`,
-  `references/setup.md`, `references/widget-integration.md`, and
-  `examples/minimal-app.md` are present. Repeating with
-  `--ref <tag-without-flutter-sdk>` fails with `unknown skill 'flutter-sdk'`
-  and does not fetch `main`. Once a tagged release includes Flutter, the
-  normal latest-release path is used.
+  Expect: each installs from the latest release (`ref: "v0.7.0"`) with no
+  `checking main…` note. `flutter-sdk` also installs `native-app-config`
+  (`companion of flutter-sdk`, or `present` if already there). Files present:
+  - `flutter-sdk/`: `SKILL.md`, `best-practices.md`, `references/setup.md`,
+    `references/widget-integration.md`, `references/sdk-5.3.md`,
+    `examples/minimal-app.md`
+  - `rust-sdk/`: `SKILL.md`, `best-practices.md`, `references/setup.md`,
+    `examples/minimal-app.md`
+  - `csharp-sdk/`: `SKILL.md`, `best-practices.md`, `references/setup.md`,
+    `examples/minimal-app.md`, and C# app templates under `assets/` (for
+    example `assets/templates/console/Program.cs`)
+
+- [ ] **A skill missing from the pinned release does not fall back to `main`**
+  ```bash
+  dittosh skills add flutter-sdk --ref v0.6.1 --project /tmp/mt-skills --agent claude --force
+  ```
+  Expect: exit 2, stderr `unknown skill 'flutter-sdk'`, and no `checking main…`
+  note. (Without `--ref`, a skill that is on `main` but not yet in the latest
+  release is installed from `main` with `Using main for <skill>`.)
+
+- [ ] **Update from v0.6.1 to v0.7.0 removes deleted files**
+  ```bash
+  dittosh skills add write-dql --ref v0.6.1 --project /tmp/mt-skills --agent claude --force
+  dittosh skills update --all --project /tmp/mt-skills
+  ```
+  Expect: `write-dql` row `updated` with detail `v0.6.1 → v0.7.0`.
+  `write-dql/references/select.md` (removed in v0.7.0) is gone, and
+  `write-dql/references/sdk-5.3.md` is present.
 
 - [ ] **Install everything**
   ```bash
   dittosh skills add --all --project /tmp/mt-skills --agent claude
   ```
-  Expect: one row per upstream skill (write-dql, swift-sdk, kotlin-sdk, …),
-  all `installed`. One fetch (stderr shows a single `Fetching…`).
+  Expect: 16 rows on v0.7.0, one per upstream skill (write-dql, swift-sdk,
+  kotlin-sdk, flutter-sdk, rust-sdk, csharp-sdk, …), all `installed`. One fetch (stderr shows a single `Fetching…`).
 
 - [ ] **Companion skills install together (agent-skills v0.6.0+)**
   ```bash
