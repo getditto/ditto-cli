@@ -47,7 +47,7 @@ Status: ✅ shipped (M9) · 🟡 shipped, needs a change · ❌ missing.
 | `GET/POST/DELETE /api/v4/auth/webhook/secret` | ✅ | ✅ (delete body wrong) | ✅ `--not-before` | A |
 | rotate webhook secret | `PATCH …/webhook/secret` | `POST …/webhook/secret/rotate` (404 live) | ✅ portal form, verified | A |
 | `POST/GET /api/v4/auth/revocations` | ❌ | ✅ | ✅ `server revocations` | A |
-| `POST {auth-url}/_ditto/auth/http_login` (JWT exchange) | ✅ | ✅ | ❌ | B |
+| `POST {auth-url}/_ditto/auth/http_login` (JWT exchange) | ✅ | ✅ | ✅ `server login`, `--token` | B |
 
 ### Operator Management API: `{operator-url}/namespace/{ns}/bigPeer/{bp}/…`
 
@@ -186,10 +186,62 @@ webhook provider is configured on the app.
 
 ### Phase B: JWT login (medium)
 
-- [ ] `server login --provider <name> [--auth-url <url>]`: reads the app's auth token from `-`/prompt/`DITTOSH_SERVER_APP_TOKEN`; POSTs form-encoded `appId` (from the URL), `token`, `provider` to `{auth-url}/_ditto/auth/http_login` (default auth URL = server URL origin); validates `{httpToken, tokenExpiry}` like the portal (`90fb352c`); prints the token on stdout (JSON with expiry when `--format json`).
-- [ ] Config: `--token` / `DITTOSH_SERVER_TOKEN` as an alternative bearer to the API key. Both set → usage error (exit 2). `server doctor` reports which one is used and the token expiry when known.
-- [ ] Expired-token 401 hint ("run `dittosh server login` again").
-- [ ] Tutorial: short subsection after the API-key setup.
+- [x] `server login --provider <name> [--auth-url <url>]`: reads the app's auth token from `--app-token -` (stdin), `DITTOSH_SERVER_APP_TOKEN` (shell env, cwd `.env`), or a hidden TTY prompt; `--app-token <value>` works with a `ps`/history warning; nothing usable → exit 2. POSTs form-encoded `appId` (last segment of the server URL), `token`, `provider` to `{auth-url}/_ditto/auth/http_login` with no `Authorization` header (default auth URL = server URL origin); validates `{httpToken, tokenExpiry}` fail-closed like the portal (`90fb352c`: non-empty string token, parseable expiry; also no inner whitespace); prints the token alone on stdout (`--format json`: `{httpToken, tokenExpiry}`), the expiry on stderr. Never cached.
+- [x] Config: `--token` / `DITTOSH_SERVER_TOKEN` as an alternative bearer (flags > shell env > cwd `.env`). An API key and a token set in any layers → `CredentialConflictError`, exit 2, nothing sent. `server doctor` says which one is used and where from, and a JWT's `exp` (read unverified, display only), flagging `EXPIRED`.
+- [x] Expired-token 401 hint: with a token, a 401 ends in `the token expired N ago (<ISO>); run "dittosh server login" again` (JWT past `exp`) or `the token was rejected (expired, revoked, or for another app); run …`. API-key 401s are unchanged.
+- [x] Secrets: `DITTOSH_SERVER_TOKEN`, `DITTOSH_SERVER_APP_TOKEN`, `--token`, `--app-token` match `isSecretEnv`/`redactArgv` (tested); names ending in `URL` are no longer secret, so `--auth-url` stays readable in `last-error.json`; `last-error.json` also scrubs credential values from a cwd `.env`; `HttpCore` redacts extra secrets (the app token) besides the bearer.
+- [x] `HttpCore`: optional bearer, `urlEncoded` bodies, and the auth service's `{result: "failure", reason, description, additionalDebugDescription}` error envelope (`reason` as the code).
+- [x] Tutorial: short "Log in as a user instead" subsection after the API-key setup; README, `docs/testing-server.md` §10, AGENTS.md.
+
+**Validated (2026-12-16).** `npm run typecheck`, `npm run lint`, `npm test`
+(80 files, 1371 tests) and `npm run coverage` (94.0 / 89.6 / 96.8 / 95.1) all
+exit 0. Built CLI before Phase B (`0c62116`, scratchpad worktree) vs after,
+same 28 `server` scenarios against SaaS (repo `.env`) and the local `retail`
+Big Peer (ingress port-forward on 8081, probed 200 four times before the runs):
+doctor, SELECT/params/EXPLAIN/v4, DQL error, remote-execute (usage + bad
+statement), attachment get (missing, malformed), roles/users list, webhook
+list and create usage error, revocations list, 401 with a bad key (execute and
+doctor), INSERT/UPDATE/SELECT/DELETE, connection refused, a 2 s timeout
+(blackhole listener), cleartext URL, no config, piped batch, bad
+`--api-version`, `--url` flag. Exit code, stdout and stderr **identical** on both
+targets (transaction IDs and timings masked).
+New commands, both targets: `login --provider __playgroundProvider` → `500 …
+The stored config isn't a TokenWebhook` + the "not an Auth Webhook provider"
+hint (exit 1); no app token piped → exit 2, nothing sent; `--format table` →
+exit 2; API key + token (env/env and env/flag, execute and doctor) → exit 2;
+a garbage token → 401 with the "token was rejected … server login again" hint
+(exit 3), doctor shows `token set (shell env), expiry unknown (not a JWT)`.
+`login --provider nosuch`: SaaS 401 `(InvalidCredentials) … Auth provider
+'nosuch' not found` (exit 3); local 1.59 answers the same text as a 500 (exit 1).
+**Happy path (local only).** Neither app has an Auth Webhook provider, so a
+throwaway webhook (node:22-alpine Deployment + Service in `ditto`, accepting
+`dittosh-ok-<s>` / read-only `dittosh-ro-<s>` tokens) was added to `BigPeer
+retail` as provider `dittoshTestWebhook` (merge patch; no pod restarts), and
+removed afterwards (spec diff-identical to the backup). Results: login via
+stdin (`--format json`), env, cwd `.env`, argv (warns), and explicit
+`--auth-url` all exit 0 with an 878-char ES256 JWT whose `exp` matches (to the second)
+`tokenExpiry`; a webhook-rejected app token → 401 `(InvalidCredentials)` +
+"the auth webhook rejected the app token" (exit 3). With the token:
+`server doctor` all green (`token set (shell env), expires … (in 10 min)`,
+`token accepted`); SELECT, `--token` flag SELECT, INSERT → SELECT → DELETE all
+exit 0. An 8 s token: works fresh; after 15 s `execute` → 401 + `the token
+expired 7 s ago (…); run "dittosh server login" again` (exit 3), doctor shows
+`EXPIRED … (7 s ago)`. `last-error.json` after failing `--token <jwt>` and
+`--app-token <value>` runs shows `[redacted]`; a scan of every captured stderr
+and both `last-error.json` files found no token, app token, or API key.
+`dittosh doctor --report` lists both new variables as `set (value hidden)`.
+**Findings:** (1) `http_login` works only for Auth Webhook providers; the
+anonymous `__playgroundProvider` cannot mint HTTP tokens, on SaaS or 1.59.
+(2) Login errors use a fourth envelope, `{result, reason, description,
+additionalDebugDescription}`; now parsed. (3) The endpoint lives at the auth
+URL's root: `/<app-id>/_ditto/auth/http_login` is an nginx 404 locally.
+(4) A read-only identity's INSERT is HTTP 200 with the warning "Insufficient
+permissions to insert this document" and no mutation (the CLI prints the
+warning and `OK`, exit 0). Consider failing such writes in a later phase.
+**Not verified live:** the SaaS happy path (no Auth Webhook provider on the
+dev app; rerun `docs/testing-server.md` §10 once one exists) and the hidden
+TTY prompt (needs an interactive terminal; the resolver is unit-tested with
+an injected prompt).
 
 ### Phase C: legacy store API (small–medium)
 
