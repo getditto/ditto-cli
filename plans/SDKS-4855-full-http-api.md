@@ -1,8 +1,14 @@
 # Plan: the portal's full HTTP API in `dittosh`
 
-**Goal:** every HTTP call the Ditto portal makes, and every public Ditto Server
-HTTP API, is reachable from the CLI. Tracked as **M10** in
-`plans/SDKS-4855-implementation-plan.md`. Builds on M9 (`dittosh server`, PR #4).
+**Goal:** every public HTTP API the Ditto portal uses (Ditto Server and the
+Operator) is reachable from the CLI, and the CLI can stand up a local classic or
+vNext Big Peer with portal in one command to develop and test against. Tracked as
+**M10** in `plans/SDKS-4855-implementation-plan.md`. Builds on M9 (`dittosh server`).
+
+**Decisions (2026-12-16):** all of M10 ships in **PR #4** (`portal-support`);
+public APIs only (no portal GraphQL); the AGENTS.md credentials rule is reworded
+(Phase 0); the CLI installs the operator and local clusters itself (Phase F), and
+Phase D is verified against that local install.
 
 ## Sources (checked 2026-12-16)
 
@@ -14,6 +20,11 @@ HTTP API, is reachable from the CLI. Tracked as **M10** in
 | `docs.ditto.live/cloud/http-api/api/openapi.json` ("Ditto HTTP RPC API 4.0.0") | Public spec: `store/{execute,find,findbyid,count,write}`, `sync/remote_execute` |
 | `docs.ditto.live/ditto-server/operator/operator-api-spec.json` ("Operator Management API 1.0.0") | 21 operator endpoints |
 | `docs.ditto.live/cloud/{revocations,webhook-security,http-api/attachments,http-api/auth-and-params}.md` | Documented endpoints that are not in either spec |
+| `~/Developer/mintlify-docs/ditto-server/operator/{operator-quickstart,portal}.mdx` | Classic install: prerequisites, pins, BigPeer/BigPeerApp/BigPeerApiKey YAML |
+| `oci://quay.io/ditto-external/ditto-operator` `1.0.0-experimental.4` (chart, pulled 2026-12-16) | vNext CRDs (`BigPeer*Config`), bundled sub-charts: Strimzi 0.49.0, psmdb-operator 1.23.0, KEDA, MCK; `kubeVersion >=1.32` |
+| `~/Downloads/vnext-local-deployment-handoff` (Ditto `2694b914`, operator `f9f44592`) | Earlier vNext bring-up: built from private source, component charts; operator `docs/vnext.md` + `examples/vnext-*.yaml` |
+| Skill `local-k8s-portal` (`references/ditto-specific.md`) | Working Colima/k3s recipe for this machine: pins, `k8s-token` audience `portal-self-managed`, ingress Host rules, port-forward failure modes |
+| Notion "vNext Big Peer on Kubernetes" (pasted by the user 2026-12-16) | **Source of truth for the vNext profile.** Validated on K8s 1.36 with operator chart `1.0.0-experimental.1` and vNext images `2.1.0`: minimal vNext Big Peer (docstore + applier + API server; legacy store and Data API off), psmdb operator enabled, subscription servers reading Mongo, manual client-PEM secret, declarative API key |
 
 ## Inventory
 
@@ -47,20 +58,19 @@ Status: ✅ shipped (M9) · 🟡 shipped, needs a change · ❌ missing.
 | Data bridges | `GET/POST dataBridge`, `GET/DELETE dataBridge/{name}` | all | ❌ | D |
 | Auth providers | `POST provider`, delete `provider/{name}` | add/delete | ❌ | D |
 
-### Out of scope (decide explicitly, see Open questions)
+### Out of scope (decided)
 
 - **Portal GraphQL backend** (`portal/server`): organizations, SaaS app creation,
-  MongoDB connector, CDC config, metrics. Authenticated by a portal user session
-  (Better Auth), not an app API key or operator token; not a public API.
+  MongoDB connector, CDC config, metrics. Not a public API. **Excluded.**
 - **CDC**: Kafka streaming, not HTTP request/response.
 
 ## Cross-cutting decisions
 
-1. **Hard rule amendment (needs sign-off).** AGENTS.md says "no user-supplied
-   credentials". M9 already crosses that for remote HTTP. Reword the rule so it
-   is scoped to the **local SDK store** (offline-only, embedded token, never
-   `startSync()`), and state that `server`/`operator` take user credentials for
-   remote HTTP only and never feed them to the SDK.
+1. **Hard rule amendment (approved).** Reword AGENTS.md: *no credentials are
+   needed to learn DQL* (the local store stays offline-only, embedded token,
+   never `startSync()`, no `--app-id`/`--license`); *Ditto Server and the
+   Operator require the user's own credentials*, used only for those HTTP calls
+   and never passed to the SDK.
 2. **No credentials on disk.** Tokens come from flags, env, or cwd `.env`, the
    same as M9. `server login` prints the token; it does not cache it. Revisit
    only if users ask.
@@ -88,15 +98,16 @@ Status: ✅ shipped (M9) · 🟡 shipped, needs a change · ❌ missing.
 
 ## Phases
 
-Each phase is one PR off `main` after PR #4 merges (or stacked on
-`portal-support` if it has not).
+All phases land on `portal-support` (PR #4), in order, one or more commits each.
+Phase F comes before Phase D's verification, because D is tested against the
+cluster F creates.
 
 ### Phase 0: groundwork (small)
 
 - [ ] Extract `src/http/core.ts` from `PortalClient`; no behavior change (M9 tests pass untouched).
 - [ ] Parse the documented `{error:{code,message,data}}` envelope.
 - [ ] Vendor specs + `scripts/sync-api-specs.ts` + spec coverage test (starts red for the ❌ rows; each phase turns rows green).
-- [ ] AGENTS.md hard-rule rewording (after sign-off).
+- [ ] AGENTS.md hard-rule rewording (approved wording above).
 
 ### Phase A: finish the app API (small)
 
@@ -133,8 +144,71 @@ New top-level group (different server and credentials from `server`).
 - [ ] `operator data-bridges list|get|create|delete`.
 - [ ] `operator providers add|delete`. **Verify:** the spec says delete is `POST provider/{name}`, the portal sends `DELETE`.
 - [ ] Request bodies from the spec schemas: flags for common fields, `--body @file.json` for the full object, validated client-side before sending.
-- [ ] `docs/testing-operator.md` manual checklist against a self-managed install (local k3s; the `local-k8s-portal` setup).
+- [ ] `docs/testing-operator.md` manual checklist, run against `dittosh cluster up` (Phase F).
 - [ ] README section, tutorial mention, AGENTS.md layout entry.
+
+### Phase F: local operator install and one-command clusters (large)
+
+New top-level group `dittosh cluster`. Shells out to `helm` and `kubectl`
+(required on PATH; checked by preflight) with execa, the same way a user would
+follow the quickstart. Every action has `--dry-run`, which prints the exact
+helm/kubectl commands and manifests and changes nothing.
+
+**Pinned profiles.** One TS table per CLI release (`src/cluster/profiles.ts`),
+overridable by flag:
+
+| | `classic` | `vnext` (from the Notion guide) |
+|---|---|---|
+| Operator chart | `0.18.1` (docs-stable; matches this machine) | `1.0.0-experimental.1` (validated by the guide); try `experimental.4` live and bump if it passes |
+| Operator values | `operator.api.authMode=k8s-token`, portal on | same, plus `psmdb-operator.enabled=true` and `psmdb-operator.watchAllNamespaces=true` (without them the docstore is never reconciled) |
+| Kubernetes | any supported | `>=1.31` per the guide; the chart's `kubeVersion` may be stricter, so preflight reads it |
+| Prereqs | cert-manager 1.21.3, ingress-nginx 4.15.1, Strimzi **0.49.0** | same. The guide also ran Strimzi 0.51.0, but classic breaks above 0.49.0 and one Strimzi serves the whole cluster, so pin **0.49.0** for both |
+| Big Peer | `BigPeer` `v1alpha2`, vCurrent | `BigPeer` `v1alpha1`, `version: "1.66.0"`, `store.enable: false`, `api.enable: false`, `transactionApplier.enable: true`, `apiServer.enable: true`, `cdc.network.kafkaExternalListener.enabled: false`; subscriptions on `quay.io/ditto-external/big-peer-subscription:2.1.0` with `STORE_BACKEND=mongo`, the docstore CA and client-PEM volumes, `STORE_MONGODB_CONNECTION_STRING` built from secret `ditto-<name>-docstore-custom-user-secret-conn-str` (key `applier_mongos_connectionString`) plus the TLS file params, database `bp_transaction_applier` |
+| vNext config CRs | none | `BigPeerDocumentStoreConfig` (psmdb: 1 shard replica, 1 config server, 1 mongos); `BigPeerTransactionApplierConfig` image `quay.io/ditto-external/bp-transaction-applier:2.1.0`; `BigPeerApiServerConfig` image `quay.io/ditto-external/bp-api-server:2.1.0` (without these the operator renders tag `1.66.0`, which the public repos lack) |
+| Kafka brokers | operator default | the guide uses `strimzi.replicas: 3`; local default **1** to fit a laptop (verify live), `--kafka-replicas` to raise |
+| Portal | `portal-self-managed` 0.6.1, `k8s-token` auth | same |
+| Exposure | ingress host `localhost` | ingress host `<name>.localhost`, so it can share the ingress with a classic Big Peer; fall back to the guide's `port-forward pod/ditto-<name>-api-server-0` if routing needs more (verify live) |
+
+The guide's minimal manifest omits `auth.providers`, so SDK clients cannot
+connect. `cluster up` adds `__playgroundProvider` with a generated shared token
+for both profiles (as the classic quickstart does) and prints it for SDK use.
+
+**vNext steps that `cluster up` automates** (manual in the guide):
+
+- Wait for secret `ditto-<name>-docstore-ssl`, then create `ditto-<name>-docstore-client-pem` from its `tls.crt` + `tls.key`. Until it exists the subscription pod sits in `ContainerCreating` with `FailedMount` (a stopgap until the operator does this itself).
+- API key: generate a random 10-character prefix (unique per Big Peer on the cluster) and key body; put only `$scrypt$ln=15,r=8,p=1$<salt>$<hash>` of the body in `BigPeerApiKey` (Node `crypto.scrypt`, N=2^15, r=8, p=1, unpadded base64); print the raw key (prefix + body) once. Unit-tested against the guide's published key/hash pair.
+- App ID: random UUID in `BigPeerApp.spec.appId`.
+- Readiness: the guide's pod list (api-server, auth-server, docstore cfg/mongos/rs0, Kafka broker, entity operator, exporter, subscription, transaction applier), then `/healthz`, then an INSERT + SELECT probe through the CLI's own `server execute`, retrying the SELECT (reads lag the applier by a few seconds).
+- Teardown order: delete the Big Peer resources before any operator uninstall.
+
+vNext caveat to surface in help and output: the new protocol server and
+subscription evaluator are not shipped yet, so SDK sync still goes through the
+existing subscription servers, switched to read from Mongo. Writes go API
+server, then Kafka, then the transaction applier, then Mongo.
+
+**Commands:**
+
+- [ ] `cluster preflight [--profile classic|vnext]`: `kubectl`/`helm` present; current context; Kubernetes version vs profile; node CPU/memory (warn below 8 CPU / 16 GiB); existing Ditto operator release and its version; CRD versions; ports 8080/8081 free or ours.
+- [ ] `operator install [--profile p] [--version v] [--portal]`: prerequisites then the operator chart, with `operator.api.authMode=k8s-token` (verified on the running pod's args, since a wrong values path fails silently) and `--reuse-values` on upgrades. Idempotent: an existing compatible install is reused.
+- [ ] `cluster up --profile classic|vnext [--name n] [--namespace ns]`: **the single command.** preflight → operator install (if needed) → `BigPeer` (+ vNext `*Config` CRs) → wait for Ready (Kafka, store, subscription; Mongo for vNext) → `BigPeerApp` → `BigPeerApiKey` → portal ServiceAccount + Role over every `ditto.live` CRD + RoleBinding → port-forwards → health checks → prints the portal URL and the `DITTOSH_SERVER_*`/`DITTOSH_OPERATOR_*` settings (`--write-env` writes them to `./.env` instead).
+- [ ] `cluster connect`: (re)starts the operator-API and ingress port-forwards as background processes it tracks by PID file in the config dir; probes each one several times (a single success proves nothing; forwards go stale or lossy after pod restarts and laptop sleep) and restarts any that fail.
+- [ ] `cluster token [--duration 168h]`: `kubectl create token … --audience=portal-self-managed` (a token without that audience is rejected with 401 even though kubectl accepts it), verified against the operator API before printing.
+- [ ] `cluster status`: Big Peers, Ready conditions, pods, forwards, URLs.
+- [ ] `cluster down [--name n] [--uninstall-operator]`: deletes what `cluster up` created (labelled `app.kubernetes.io/managed-by: dittosh`); confirms; never touches unlabelled resources.
+
+**Safety:**
+
+- [ ] Refuse a non-local kube context (allow `colima`, `kind-*`, `k3d-*`, `docker-desktop`, `rancher-desktop`, `minikube`, `orbstack`) unless `--context <name> --allow-remote`.
+- [ ] Never upgrade or replace an existing operator release without `--upgrade-operator` and a confirmation. (This machine has classic operator `0.18.1` in `ditto` with Big Peer `retail`; `--profile vnext` needs `1.0.0-experimental.x`.)
+- [ ] CR edits use merge patches, never `apply` of partial manifests (a partial apply drops operator-owned fields such as `spec.auth`).
+- [ ] Created API keys and tokens are printed once (or written to `.env` on request), never stored by the CLI.
+
+**Tests:**
+
+- [ ] Unit: profile tables, manifest generation (snapshot), preflight decisions, context allow-list, plan ordering; injected command runner (no real helm/kubectl).
+- [ ] e2e: fake `helm`/`kubectl` shims on PATH that record calls; assert `--dry-run` output and exit codes.
+- [ ] Live, opt-in (`DITTOSH_TEST_CLUSTER=1 npm run test:cluster`, never in CI): `cluster up` both profiles on this machine's Colima/k3s, then the Phase A–D e2e flows against the real Big Peer and operator, then `cluster down`.
+- [ ] `docs/local-cluster.md`: user guide; `docs/testing-cluster.md`: manual checklist.
 
 ### Phase E: wrap-up
 
@@ -150,14 +224,12 @@ New top-level group (different server and credentials from `server`).
 | B | 1 (+ config) | 2 days |
 | C | 4 | 2 days |
 | D | ~20 | 5–7 days |
+| F | 7 | 5–7 days |
 | E | — | 0.5 day |
 
-Live verification needs a dev SaaS app (A–C) and a self-managed install with
-operator access (D).
+Live verification: a dev SaaS app for A–C, and the local cluster from Phase F
+for A–D (Colima/k3s v1.35 on this machine).
 
 ## Open questions
 
-1. OK to reword the AGENTS.md "no user-supplied credentials" rule as above?
-2. Is the portal GraphQL backend in scope? It is not a public API and needs a portal user session; this plan assumes no.
-3. Should Phase 0 + A ride on PR #4, or go in follow-up PRs?
-4. Is a self-managed operator install available for Phase D verification?
+1. **This machine's existing install.** Classic operator `0.18.1` + Big Peer `retail` in `ditto` is running. vNext needs operator `1.0.0-experimental.x`, which is cluster-wide (CRDs). Upgrade it in place (`retail` stays on vCurrent, untested on the experimental operator), or keep `0.18.1` and run vNext in a separate cluster (a second Colima profile: `colima start -p dittosh-vnext --kubernetes`)?

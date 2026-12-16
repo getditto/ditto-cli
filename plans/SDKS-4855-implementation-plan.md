@@ -196,15 +196,16 @@ Branch: `aaronlabeau/sdks-4855-dql-cli-tool`. This file is the working checklist
 
 **Round 5 (fresh reviewers, agree-before-fixing rule — fixes only landed where both agreed after cross-verification):** fail-closed shape validation on ALL 2xx responses (execute/remote-execute require DQL hallmark keys; roles/users require their envelope keys — portal parity; webhook list keeps the portal's deliberate `[]` fallbacks incl. 404→`[]`); non-loopback `http://` rejected (the cloud's 308 made hop 1 cleartext-with-key, hop 2 anonymous → misleading 401); `--timeout` flag (default 120s) + `PortalTimeoutError` with honest "may still be running" message, exit 1 (the portal bounds only login/RBAC writes; DQL is unbounded there); unpasteable `roles create --help` example (single quotes can't nest) fixed to `\"…\"`; `.env` UTF-8 BOM strip; per-key .env hints; batch `stdoutBroken()` check; users-404 "unsupported endpoint" hint; `--permissions` blanket-string whitelist; e2e coverage gaps closed per the house convention (doctor, users, webhook-secrets, roles write, attachment upload, remote-execute happy path); docs/testing-server.md corrected (webhook §7 needs a pre-existing provider — verified live; attachment len 16; portable exit-code capture; `cut -d= -f2-`; ps/history warning for `--api-key`). README gained the full `dittosh server` feature section.
 
-## M10 — Full portal HTTP API (`dittosh server` + `dittosh operator`)
+## M10 — Full portal HTTP API (`dittosh server` + `dittosh operator` + `dittosh cluster`)
 
-**Goal:** every HTTP call the portal makes (`rpcClient.ts` + `operatorClient.ts` in cloud-services) and every public Ditto Server HTTP API, from the CLI. Full plan, endpoint inventory, and open questions: `plans/SDKS-4855-full-http-api.md`.
+**Goal:** every public HTTP API the portal uses (Ditto Server + Operator), plus one-command local classic/vNext clusters to test against. All in PR #4. Full plan, endpoint inventory, and open questions: `plans/SDKS-4855-full-http-api.md`.
 
-- [ ] Phase 0 — shared HTTP core, `{error:{code,message}}` envelope, vendored specs + spec coverage test, AGENTS.md hard-rule rewording (needs sign-off)
+- [ ] Phase 0 — shared HTTP core, `{error:{code,message}}` envelope, vendored specs + spec coverage test, AGENTS.md hard-rule rewording (approved)
 - [ ] Phase A — `server revocations`, attachments v5 + `--wait`, webhook `--not-before`, live check of webhook rotate/delete wire forms
 - [ ] Phase B — `server login` (JWT `http_login`) + `--token`/`DITTOSH_SERVER_TOKEN`
 - [ ] Phase C — `server legacy find|findbyid|count|write`
 - [ ] Phase D — `dittosh operator` (apps, api-keys, replications, data-bridges, providers, doctor)
+- [ ] Phase F — `dittosh operator install` + `dittosh cluster up --profile classic|vnext` (one-command local Big Peer + portal), `connect`/`token`/`status`/`down`
 - [ ] Phase E — spec coverage green, release notes
 
 ## Cross-cutting checklist (every milestone)
