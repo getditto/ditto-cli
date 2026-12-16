@@ -307,7 +307,7 @@ describe("server attachment commands", () => {
     const { program, calls } = buildProgram(() => ({ body: { id: "att-9", len: 4 } }));
     await run(program, ["server", "attachment", "upload", file]);
     expect(process.exitCode ?? 0).toBe(0);
-    expect(calls[0]!.url).toContain("/api/v4/attachments/upload");
+    expect(calls[0]!.url).toContain("/api/v5/attachments/upload");
     expect(JSON.parse(stdout())).toEqual({ id: "att-9", len: 4 });
   });
 

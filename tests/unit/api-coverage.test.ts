@@ -13,7 +13,11 @@ import { registerServerGroup } from "../../src/cli/groups/server/index.js";
  */
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-type Mapping = { cmd: string } | { pending: "A" | "B" | "C" | "D" };
+/**
+ * `notServed`: documented, but Ditto Server has no such route (checked live);
+ * the reason names the command that covers the operation and the docs issue.
+ */
+type Mapping = { cmd: string } | { pending: "B" | "C" | "D" } | { notServed: string };
 
 const OP = "/namespace/{namespace}/bigPeer/{big_peer_name}/app";
 const COVERAGE: Record<string, Mapping> = {
@@ -30,8 +34,8 @@ const COVERAGE: Record<string, Mapping> = {
   "POST /api/v3/store/count": { pending: "C" },
   "POST /api/v4/attachments/upload": { cmd: "server attachment upload" },
   "GET /api/v4/attachments/{id}": { cmd: "server attachment get" },
-  "POST /api/v5/attachments/upload": { pending: "A" },
-  "GET /api/v5/attachments/{id}": { pending: "A" },
+  "POST /api/v5/attachments/upload": { cmd: "server attachment upload" },
+  "GET /api/v5/attachments/{id}": { cmd: "server attachment get" },
   "GET /api/v4/auth/roles": { cmd: "server roles list" },
   "POST /api/v4/auth/roles": { cmd: "server roles create" },
   "DELETE /api/v4/auth/roles/{name}": { cmd: "server roles delete" },
@@ -42,9 +46,12 @@ const COVERAGE: Record<string, Mapping> = {
   "POST /api/v4/auth/webhook/secret": { cmd: "server webhook-secrets create" },
   "PATCH /api/v4/auth/webhook/secret": { cmd: "server webhook-secrets rotate" },
   "DELETE /api/v4/auth/webhook/secret": { cmd: "server webhook-secrets delete" },
-  "POST /api/v4/auth/webhook/secret/rotate": { pending: "A" },
-  "POST /api/v4/auth/revocations": { pending: "A" },
-  "GET /api/v4/auth/revocations": { pending: "A" },
+  "POST /api/v4/auth/webhook/secret/rotate": {
+    notServed:
+      "404 on SaaS (2026-12-16); `server webhook-secrets rotate` sends PATCH /auth/webhook/secret like the portal. Docs issue.",
+  },
+  "POST /api/v4/auth/revocations": { cmd: "server revocations create" },
+  "GET /api/v4/auth/revocations": { cmd: "server revocations list" },
   "POST /_ditto/auth/http_login": { pending: "B" },
   // Operator Management API
   [`GET ${OP}`]: { pending: "D" },
@@ -138,6 +145,6 @@ describe("public HTTP API coverage", () => {
     for (const m of Object.values(COVERAGE)) {
       if ("pending" in m) pending[m.pending] = (pending[m.pending] ?? 0) + 1;
     }
-    expect(pending).toEqual({ A: 5, B: 1, C: 5, D: 22 });
+    expect(pending).toEqual({ B: 1, C: 5, D: 22 });
   });
 });

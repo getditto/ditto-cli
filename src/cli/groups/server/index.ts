@@ -6,6 +6,7 @@ import type { ServerDeps } from "./common.js";
 import { addServerOpts } from "./common.js";
 import { collectServerDoctorChecks } from "./doctor.js";
 import { registerRbacCommands } from "./rbac.js";
+import { registerRevocationCommands } from "./revocations.js";
 import { registerStoreCommands } from "./store.js";
 import { registerWebhookCommands } from "./webhooks.js";
 
@@ -31,9 +32,10 @@ value came from.
 
 Endpoints covered (public docs + portal client):
   execute / remote-execute  DQL against the server / connected peers
-  attachment upload/get     ATTACHMENT blobs
+  attachment upload/get     ATTACHMENT blobs (v5; --wait for a blob still arriving)
   roles / users             RBAC (undocumented; portal wire shapes)
-  webhook-secrets           auth webhook HMAC secrets (undocumented)
+  webhook-secrets           auth webhook HMAC secrets
+  revocations               revoke peer certificates by identity filter (permanent)
   doctor                    validate URL + API key before scripting
 
 (The legacy pre-DQL store API — find/findbyid/count/write — is deliberately
@@ -53,6 +55,7 @@ export function registerServerGroup(server: Command, deps: ServerDeps = {}): voi
   registerAttachmentCommands(server, deps);
   registerRbacCommands(server, deps);
   registerWebhookCommands(server, deps);
+  registerRevocationCommands(server, deps);
 
   addServerOpts(
     server

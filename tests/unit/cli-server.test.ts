@@ -630,3 +630,387 @@ describe("server attachment", () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe("server attachment: --api-version and --wait", () => {
+  beforeEach(() => {
+    Object.assign(process.env, ENV);
+  });
+
+  it("get defaults to v5 and honors --api-version v4", async () => {
+    const { program, calls } = buildProgram(() => ({ text: "blob" }));
+    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      await run(program, ["server", "attachment", "get", "att1"]);
+      await run(program, ["server", "attachment", "get", "att1", "--api-version", "v4"]);
+    } finally {
+      writeSpy.mockRestore();
+    }
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://mock.example/app/api/v5/attachments/att1",
+      "https://mock.example/app/api/v4/attachments/att1",
+    ]);
+  });
+
+  it("upload uses v5 by default and v4 on request", async () => {
+    const fs = await import("node:fs");
+    fs.writeFileSync("blob.bin", Buffer.from([1, 2]));
+    const { program, calls } = buildProgram(() => ({ body: { id: "a1", len: 2 } }));
+    await run(program, ["server", "attachment", "upload", "blob.bin"]);
+    await run(program, ["server", "attachment", "upload", "blob.bin", "--api-version", "v4"]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://mock.example/app/api/v5/attachments/upload",
+      "https://mock.example/app/api/v4/attachments/upload",
+    ]);
+  });
+
+  it("a bad --api-version is a usage error, no request", async () => {
+    const { program, calls } = buildProgram();
+    await run(program, [
+      "server",
+      "attachment",
+      "get",
+      "att1",
+      "-o",
+      "x.bin",
+      "--api-version",
+      "v3",
+    ]);
+    expect(process.exitCode).toBe(2);
+    expect(stderr()).toContain("--api-version must be v4 or v5");
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each(["0", "-1", "abc", "3601"])("--wait %s is a usage error, no request", async (w) => {
+    const { program, calls } = buildProgram();
+    await run(program, ["server", "attachment", "get", "att1", "-o", "x.bin", "--wait", w]);
+    expect(process.exitCode).toBe(2);
+    expect(stderr()).toContain("--wait");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("--wait retries a 404 until the blob arrives", async () => {
+    let n = 0;
+    const { program, calls } = buildProgram(() =>
+      n++ === 0
+        ? { status: 404, body: { message: "Attachment not found" } }
+        : { text: "late blob" },
+    );
+    await run(program, ["server", "attachment", "get", "att1", "-o", "out.bin", "--wait", "5"]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(calls).toHaveLength(2);
+    const fs = await import("node:fs");
+    expect(fs.readFileSync("out.bin", "utf8")).toBe("late blob");
+  });
+
+  it("without --wait a 404 fails at once (exit 1)", async () => {
+    const { program, calls } = buildProgram(() => ({
+      status: 404,
+      body: { message: "Attachment not found" },
+    }));
+    await run(program, ["server", "attachment", "get", "att1", "-o", "out.bin"]);
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain("Attachment not found");
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("server webhook-secrets --not-before", () => {
+  beforeEach(() => {
+    Object.assign(process.env, ENV);
+  });
+
+  const after = "2027-01-01T00:00:00Z";
+
+  it("create sends --not-before when given, now otherwise", async () => {
+    const { program, calls } = buildProgram(() => ({ body: { secret: "s" } }));
+    const nb = "2026-12-20T00:00:00Z";
+    await run(program, [
+      "server",
+      "webhook-secrets",
+      "create",
+      "--provider",
+      "p1",
+      "--not-after",
+      after,
+      "--not-before",
+      nb,
+    ]);
+    await run(program, [
+      "server",
+      "webhook-secrets",
+      "create",
+      "--provider",
+      "p1",
+      "--not-after",
+      after,
+    ]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(calls[0]!.body).toEqual({ provider: "p1", notBefore: nb, notAfter: after });
+    const now = Date.parse((calls[1]!.body as { notBefore: string }).notBefore);
+    expect(Math.abs(now - Date.now())).toBeLessThan(60_000);
+  });
+
+  it("rotate sends --not-before in the new window", async () => {
+    const existing = { secret: "s1", notBefore: "a", notAfter: "b" };
+    const { program, calls } = buildProgram((_url, body) =>
+      body === undefined ? { body: { secret: [existing] } } : { body: { secret: "new" } },
+    );
+    await run(program, [
+      "server",
+      "webhook-secrets",
+      "rotate",
+      "--provider",
+      "p1",
+      "--secret",
+      "s1",
+      "--not-after",
+      after,
+      "--not-before",
+      "2026-12-20T00:00:00Z",
+    ]);
+    expect(process.exitCode ?? 0).toBe(0);
+    const patch = calls.find((c) => c.method === "PATCH")!;
+    expect((patch.body as { new: unknown }).new).toEqual({
+      notBefore: "2026-12-20T00:00:00Z",
+      notAfter: after,
+    });
+  });
+
+  it.each([
+    ["not-a-date", "--not-before must be an ISO 8601 date"],
+    ["2027-06-01T00:00:00Z", "must be earlier than --not-after"],
+    [after, "must be earlier than --not-after"],
+  ])("--not-before %s → exit 2, no request", async (nb, msg) => {
+    const { program, calls } = buildProgram();
+    await run(program, [
+      "server",
+      "webhook-secrets",
+      "create",
+      "--provider",
+      "p1",
+      "--not-after",
+      after,
+      "--not-before",
+      nb,
+    ]);
+    expect(process.exitCode).toBe(2);
+    expect(stderr()).toContain(msg);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("an empty 404 says the deployment predates webhook secrets", async () => {
+    const { program } = buildProgram(() => ({ status: 404, text: "" }));
+    await run(program, [
+      "server",
+      "webhook-secrets",
+      "create",
+      "--provider",
+      "p1",
+      "--not-after",
+      after,
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain("webhook secrets are not available on this deployment");
+  });
+
+  it("rotate validates --not-before before any request", async () => {
+    const { program, calls } = buildProgram();
+    await run(program, [
+      "server",
+      "webhook-secrets",
+      "rotate",
+      "--provider",
+      "p1",
+      "--secret",
+      "s1",
+      "--not-after",
+      after,
+      "--not-before",
+      "2030-01-01T00:00:00Z",
+    ]);
+    expect(process.exitCode).toBe(2);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("server revocations", () => {
+  beforeEach(() => {
+    Object.assign(process.env, ENV);
+  });
+
+  const created = {
+    _id: "019502ab-7c3e-7abc-8def-1234567890ab",
+    filter: "userID == 'alice'",
+    reason: "Employee offboarded",
+    createdAt: "2025-01-15T10:00:00Z",
+    transactionId: 17417,
+  };
+
+  it("create -y posts {filter, reason} and prints {_id, transactionId}", async () => {
+    const { program, calls } = buildProgram(() => ({ body: created }));
+    await run(program, [
+      "server",
+      "revocations",
+      "create",
+      "--filter",
+      "userID == 'alice'",
+      "--reason",
+      "Employee offboarded",
+      "-y",
+    ]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.url).toBe("https://mock.example/app/api/v4/auth/revocations");
+    expect(calls[0]!.body).toEqual({ filter: "userID == 'alice'", reason: "Employee offboarded" });
+    expect(JSON.parse(stdout())).toEqual({ _id: created._id, transactionId: 17417 });
+  });
+
+  it("create without -y when not interactive → exit 2, nothing sent", async () => {
+    const { program, calls } = buildProgram(() => ({ body: created }));
+    await run(program, [
+      "server",
+      "revocations",
+      "create",
+      "--filter",
+      "userID == 'a'",
+      "--reason",
+      "r",
+    ]);
+    expect(process.exitCode).toBe(2);
+    expect(stderr()).toContain("pass -y/--yes");
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([
+    [["--filter", "  ", "--reason", "r"], "--filter is required"],
+    [["--filter", "userID == 'a'", "--reason", ""], "--reason is required"],
+    [["--filter", "x".repeat(16_385), "--reason", "r"], "at most 16,384 characters"],
+  ])("create validates %#: exit 2, no request", async (flags, msg) => {
+    const { program, calls } = buildProgram();
+    await run(program, ["server", "revocations", "create", ...flags, "-y"]);
+    expect(process.exitCode).toBe(2);
+    expect(stderr()).toContain(msg);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("create: a server 400 (bad filter field) → exit 1 with the message", async () => {
+    const { program } = buildProgram(() => ({
+      status: 400,
+      body: { message: "Invalid filter: unsupported field 'deviceId'" },
+    }));
+    await run(program, [
+      "server",
+      "revocations",
+      "create",
+      "--filter",
+      "deviceId == 'x'",
+      "--reason",
+      "r",
+      "-y",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain("unsupported field");
+  });
+
+  it("create fails closed on a 2xx without _id", async () => {
+    const { program } = buildProgram(() => ({ body: { ok: true } }));
+    await run(program, [
+      "server",
+      "revocations",
+      "create",
+      "--filter",
+      "userID == 'a'",
+      "--reason",
+      "r",
+      "-y",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(stdout()).toBe("");
+  });
+
+  it("list sends the query params and prints rows plus the cursor note", async () => {
+    const { program, calls } = buildProgram(() => ({
+      body: { revocations: [created], hasMore: true, cursor: created._id },
+    }));
+    await run(program, [
+      "server",
+      "revocations",
+      "list",
+      "--filter-contains",
+      "alice",
+      "--limit",
+      "1",
+      "--cursor",
+      "c0",
+    ]);
+    expect(process.exitCode ?? 0).toBe(0);
+    const url = new URL(calls[0]!.url);
+    expect(url.pathname).toBe("/app/api/v4/auth/revocations");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      filter_contains: "alice",
+      cursor: "c0",
+      limit: "1",
+    });
+    expect(JSON.parse(stdout())).toEqual([
+      {
+        _id: created._id,
+        filter: created.filter,
+        reason: created.reason,
+        createdAt: created.createdAt,
+      },
+    ]);
+    expect(stderr()).toContain(`--cursor ${created._id}`);
+  });
+
+  it("list with no params sends none; last page has no cursor note", async () => {
+    const { program, calls } = buildProgram(() => ({ body: { revocations: [], hasMore: false } }));
+    await run(program, ["server", "revocations", "list"]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(calls[0]!.url).toBe("https://mock.example/app/api/v4/auth/revocations");
+    expect(JSON.parse(stdout())).toEqual([]);
+    expect(stderr()).not.toContain("--cursor");
+  });
+
+  it.each([
+    [["--limit", "0"], "--limit"],
+    [["--max-rows", "x"], "--max-rows"],
+    [["--format", "yaml"], "yaml"],
+  ])("list validates %#: exit 2, no request", async (flags, msg) => {
+    const { program, calls } = buildProgram();
+    await run(program, ["server", "revocations", "list", ...flags]);
+    expect(process.exitCode).toBe(2);
+    expect(stderr()).toContain(msg);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("list: an empty 404 says the deployment predates revocations", async () => {
+    const { program } = buildProgram(() => ({ status: 404, text: "" }));
+    await run(program, ["server", "revocations", "list"]);
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain("revocations are not available on this deployment");
+  });
+
+  it("list fails closed on a body without a revocations array", async () => {
+    const { program } = buildProgram(() => ({ body: { items: [] } }));
+    await run(program, ["server", "revocations", "list"]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("config missing → exit 3 before any confirm or request", async () => {
+    for (const k of SERVER_ENV_VARS) delete process.env[k];
+    const { program, calls } = buildProgram();
+    await run(program, [
+      "server",
+      "revocations",
+      "create",
+      "--filter",
+      "userID == 'a'",
+      "--reason",
+      "r",
+    ]);
+    expect(process.exitCode).toBe(3);
+    expect(calls).toHaveLength(0);
+  });
+});

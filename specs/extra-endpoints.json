@@ -1,5 +1,5 @@
 {
-  "_comment": "Public HTTP endpoints the portal or the docs use that are not in specs/*.openapi.json. Paths are relative to the app URL ({cloud-url}/{app-id}) except http_login, which is relative to the auth URL. Refresh by hand against cloud-services portal/core/src/api/rpcClient.ts and docs.ditto.live/cloud. tests/unit/api-coverage.test.ts requires every entry to map to a CLI command.",
+  "_comment": "Public HTTP endpoints the portal or the docs use that are not in specs/*.openapi.json. Paths are relative to the app URL ({cloud-url}/{app-id}) except http_login, which is relative to the auth URL. Refresh by hand against cloud-services portal/core/src/api/rpcClient.ts and docs.ditto.live/cloud. tests/unit/api-coverage.test.ts requires every entry to map to a CLI command, or be marked not served (documented but absent live).",
   "dittoServer": [
     { "method": "POST", "path": "/api/v5/store/execute", "source": "portal rpcClient (default version); docs http-api/auth-and-params" },
     { "method": "POST", "path": "/api/v5/sync/remote_execute", "source": "portal rpcClient (spec lists it under /api/v4)" },
@@ -18,7 +18,7 @@
     { "method": "POST", "path": "/api/v4/auth/webhook/secret", "source": "portal rpcClient; docs cloud/webhook-security" },
     { "method": "PATCH", "path": "/api/v4/auth/webhook/secret", "source": "portal rpcClient (rotate)" },
     { "method": "DELETE", "path": "/api/v4/auth/webhook/secret", "source": "portal rpcClient; docs cloud/webhook-security" },
-    { "method": "POST", "path": "/api/v4/auth/webhook/secret/rotate", "source": "docs cloud/webhook-security (rotate; differs from the portal)" },
+    { "method": "POST", "path": "/api/v4/auth/webhook/secret/rotate", "source": "docs cloud/webhook-security (rotate). NOT SERVED: 404 on SaaS 2026-12-16; the server accepts the portal's PATCH form" },
     { "method": "POST", "path": "/api/v4/auth/revocations", "source": "docs cloud/revocations" },
     { "method": "GET", "path": "/api/v4/auth/revocations", "source": "docs cloud/revocations" },
     { "method": "POST", "path": "/_ditto/auth/http_login", "source": "portal rpcClient rpcLogin; docs cloud/http-api/auth-and-params" }

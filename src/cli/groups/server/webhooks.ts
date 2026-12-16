@@ -14,8 +14,11 @@ import {
 
 /**
  * Auth webhook secrets (HMAC-SHA256 signature verification for auth webhooks) —
- * GET/POST/PATCH/DELETE /api/v4/auth/webhook/secret. Undocumented publicly;
- * shapes from the portal client. DELETE and PATCH need the full secret object,
+ * GET/POST/PATCH/DELETE /api/v4/auth/webhook/secret. Documented at
+ * docs.ditto.live/cloud/webhook-security, but rotate and delete follow the
+ * portal client's wire forms, the ones Ditto Server accepts (checked live
+ * 2026-12-16: the documented POST …/rotate is a 404, the nested delete body a
+ * 400). DELETE and PATCH need the full secret object,
  * so the CLI looks it up by --secret before writing.
  */
 
@@ -37,6 +40,18 @@ function requireIsoDate(raw: string | undefined, flag: string): string {
     throw new ParamError(`${flag} must be an ISO 8601 date, got: "${value}"`);
   }
   return value;
+}
+
+/** Optional --not-before (default: now), which must come before --not-after. */
+function resolveNotBefore(raw: string | undefined, notAfter: string): string {
+  const notBefore =
+    raw === undefined ? new Date().toISOString() : requireIsoDate(raw, "--not-before");
+  if (Date.parse(notBefore) >= Date.parse(notAfter)) {
+    throw new ParamError(
+      `--not-before (${notBefore}) must be earlier than --not-after (${notAfter})`,
+    );
+  }
+  return notBefore;
 }
 
 function requireSecret(raw: string | undefined): string {
@@ -73,7 +88,7 @@ function printUsageError(err: unknown): boolean {
 export function registerWebhookCommands(server: Command, deps: ServerDeps = {}): void {
   const webhooks = server
     .command("webhook-secrets")
-    .description("Manage auth webhook HMAC secrets (portal API, undocumented)")
+    .description("Manage auth webhook HMAC secrets")
     .addHelpText(
       "after",
       `
@@ -150,34 +165,46 @@ Example:
       .command("create")
       .description("Generate a new secret (POST /api/v4/auth/webhook/secret)")
       .requiredOption("--provider <name>", "auth webhook provider name")
-      .requiredOption("--not-after <iso>", "expiry, ISO 8601 (e.g. 2026-12-31T00:00:00Z)"),
+      .requiredOption("--not-after <iso>", "expiry, ISO 8601 (e.g. 2026-12-31T00:00:00Z)")
+      .option("--not-before <iso>", "start of validity, ISO 8601 (default: now)"),
   )
     .addHelpText(
       "after",
       `
-Request body: { "provider": "<name>", "notBefore": <now>, "notAfter": "<iso>" }
+Request body: { "provider": "<name>", "notBefore": "<iso, default now>", "notAfter": "<iso>" }
 Response:     { "secret": "<base64>", "notBefore": …, "notAfter": … }
 
-Example:
+A future --not-before lets you deploy the secret to your webhook before Ditto
+starts signing with it.
+
+Examples:
   dittosh server webhook-secrets create --provider my-auth-webhook --not-after 2027-01-01T00:00:00Z
+  dittosh server webhook-secrets create --provider my-auth-webhook \
+    --not-before 2026-12-20T00:00:00Z --not-after 2027-12-20T00:00:00Z
 `,
     )
     .action(
-      withServerErrors(async (opts: ServerOnlyOpts & { provider?: string; notAfter?: string }) => {
-        let provider: string;
-        let notAfter: string;
-        try {
-          provider = requireProvider(opts.provider);
-          notAfter = requireIsoDate(opts.notAfter, "--not-after");
-        } catch (err) {
-          if (printUsageError(err)) return;
-          throw err;
-        }
-        const conn = connect(opts, deps);
-        if (!conn) return;
-        const secret = await conn.client.createWebhookSecret(provider, notAfter);
-        console.log(JSON.stringify(secret, null, 2));
-      }),
+      withServerErrors(
+        async (
+          opts: ServerOnlyOpts & { provider?: string; notAfter?: string; notBefore?: string },
+        ) => {
+          let provider: string;
+          let notAfter: string;
+          let notBefore: string;
+          try {
+            provider = requireProvider(opts.provider);
+            notAfter = requireIsoDate(opts.notAfter, "--not-after");
+            notBefore = resolveNotBefore(opts.notBefore, notAfter);
+          } catch (err) {
+            if (printUsageError(err)) return;
+            throw err;
+          }
+          const conn = connect(opts, deps);
+          if (!conn) return;
+          const secret = await conn.client.createWebhookSecret(provider, notAfter, notBefore);
+          console.log(JSON.stringify(secret, null, 2));
+        },
+      ),
     );
 
   addServerOpts(
@@ -186,14 +213,18 @@ Example:
       .description("Rotate a secret: mark the old one rotated, issue a new one (PATCH)")
       .requiredOption("--provider <name>", "auth webhook provider name")
       .requiredOption("--secret <base64>", "the existing secret to rotate")
-      .requiredOption("--not-after <iso>", "expiry for the NEW secret, ISO 8601"),
+      .requiredOption("--not-after <iso>", "expiry for the NEW secret, ISO 8601")
+      .option("--not-before <iso>", "start of the NEW secret's validity, ISO 8601 (default: now)"),
   )
     .addHelpText(
       "after",
       `
+PATCH /api/v4/auth/webhook/secret, as the portal sends it. (The docs show
+POST …/secret/rotate; Ditto Server answers that with 404.)
+
 Request body: { "provider": "<name>",
                 "rotate": { "secret", "notBefore", "notAfter" },   // existing secret
-                "new":    { "notBefore": <now>, "notAfter": "<iso>" } }
+                "new":    { "notBefore": "<iso, default now>", "notAfter": "<iso>" } }
 
 The CLI fetches the existing secret's validity window for you — pass only its value:
   dittosh server webhook-secrets rotate --provider my-auth-webhook \\
@@ -203,15 +234,22 @@ The CLI fetches the existing secret's validity window for you — pass only its 
     .action(
       withServerErrors(
         async (
-          opts: ServerOnlyOpts & { provider?: string; secret?: string; notAfter?: string },
+          opts: ServerOnlyOpts & {
+            provider?: string;
+            secret?: string;
+            notAfter?: string;
+            notBefore?: string;
+          },
         ) => {
           let provider: string;
           let secretValue: string;
           let notAfter: string;
+          let notBefore: string;
           try {
             provider = requireProvider(opts.provider);
             secretValue = requireSecret(opts.secret);
             notAfter = requireIsoDate(opts.notAfter, "--not-after");
+            notBefore = resolveNotBefore(opts.notBefore, notAfter);
           } catch (err) {
             if (printUsageError(err)) return;
             throw err;
@@ -227,7 +265,12 @@ The CLI fetches the existing secret's validity window for you — pass only its 
             process.exitCode = 1;
             return;
           }
-          const rotated = await conn.client.rotateWebhookSecret(provider, existing, notAfter);
+          const rotated = await conn.client.rotateWebhookSecret(
+            provider,
+            existing,
+            notAfter,
+            notBefore,
+          );
           console.log(JSON.stringify(rotated, null, 2));
         },
       ),
@@ -244,7 +287,9 @@ The CLI fetches the existing secret's validity window for you — pass only its 
     .addHelpText(
       "after",
       `
-DELETE requires the full secret object — the CLI looks it up from --secret.
+DELETE requires the full secret object — the CLI looks it up from --secret and
+sends { "provider", "secret", "notBefore", "notAfter" } flat. (The docs nest the
+last three under "secret"; Ditto Server rejects that body.)
 
 Example:
   dittosh server webhook-secrets delete --provider my-auth-webhook --secret "$(…)" -y

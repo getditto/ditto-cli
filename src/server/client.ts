@@ -65,6 +65,23 @@ export interface PortalUser {
   identityVersion?: string;
 }
 
+export interface Revocation {
+  _id: string;
+  filter?: string;
+  reason?: string;
+  createdAt?: string;
+  transactionId?: number;
+}
+
+export interface RevocationsPage {
+  revocations: Revocation[];
+  hasMore?: boolean;
+  cursor?: string;
+}
+
+/** Attachment endpoints exist under v4 (portal) and v5 (public docs); same wire. */
+export type AttachmentApiVersion = "v4" | "v5";
+
 export interface WebhookSecret {
   secret: string;
   notBefore: string;
@@ -108,6 +125,15 @@ export class PortalClient {
     }
     if (code === "ADMIN_GATE_UNAVAILABLE") {
       return "the deployment cannot verify an administrator for role/user management (server configuration, not your key)";
+    }
+    // Older Big Peers (e.g. 1.59 self-managed) have no route at all: empty 404.
+    if (status === 404 && !body.trim()) {
+      if (path.startsWith("/api/v4/auth/revocations")) {
+        return "revocations are not available on this deployment (the Big Peer predates them)";
+      }
+      if (path.startsWith("/api/v4/auth/webhook/secret")) {
+        return "webhook secrets are not available on this deployment (the Big Peer predates them)";
+      }
     }
     const m = /^\/api\/v4\/auth\/(roles|users)(\/|$)/.exec(path);
     if (status === 404 && m) {
@@ -183,11 +209,16 @@ export class PortalClient {
     return obj as RemoteExecuteResponse;
   }
 
-  // ---- Attachments (v4) ----------------------------------------------------
+  // ---- Attachments (v5 per the docs; v4 as the portal sends) ---------------
 
-  /** POST /api/v4/attachments/upload — multipart; returns {id, len}. */
-  async uploadAttachment(form: FormData): Promise<{ id?: string; len?: number }> {
-    const { status, data } = await this.request("POST", "/api/v4/attachments/upload", { form });
+  /** POST /api/{v5,v4}/attachments/upload — multipart; returns {id, len}. */
+  async uploadAttachment(
+    form: FormData,
+    version: AttachmentApiVersion = "v5",
+  ): Promise<{ id?: string; len?: number }> {
+    const { status, data } = await this.request("POST", `/api/${version}/attachments/upload`, {
+      form,
+    });
     HttpCore.assertNoErrorBody(status, data);
     const obj = this.http.assertResponseShape(
       status,
@@ -198,9 +229,43 @@ export class PortalClient {
     return obj as { id?: string; len?: number };
   }
 
-  /** GET /api/v4/attachments/{id} — raw bytes (arrayBuffer path; never text-decode binary). */
-  async getAttachment(id: string): Promise<Buffer> {
-    return this.http.requestBytes("GET", `/api/v4/attachments/${encodeURIComponent(id)}`);
+  /** GET /api/{v5,v4}/attachments/{id} — raw bytes (arrayBuffer path; never text-decode binary). */
+  async getAttachment(id: string, version: AttachmentApiVersion = "v5"): Promise<Buffer> {
+    return this.http.requestBytes("GET", `/api/${version}/attachments/${encodeURIComponent(id)}`);
+  }
+
+  // ---- Revocations (v4, docs.ditto.live/cloud/revocations) -----------------
+
+  /** POST /api/v4/auth/revocations — permanent; there is no delete endpoint. */
+  async createRevocation(filter: string, reason: string): Promise<Revocation> {
+    const { status, data } = await this.request("POST", "/api/v4/auth/revocations", {
+      body: { filter, reason },
+    });
+    HttpCore.assertNoErrorBody(status, data);
+    const obj = this.http.assertResponseShape(
+      status,
+      data,
+      "a revocation ({_id, transactionId, …})",
+      (o) => typeof o._id === "string",
+    );
+    return obj as unknown as Revocation;
+  }
+
+  /** GET /api/v4/auth/revocations?filter_contains&cursor&limit — cursor-paged. */
+  async listRevocations(
+    opts: { filterContains?: string; cursor?: string; limit?: number } = {},
+  ): Promise<RevocationsPage> {
+    const { status, data } = await this.request("GET", "/api/v4/auth/revocations", {
+      query: { filter_contains: opts.filterContains, cursor: opts.cursor, limit: opts.limit },
+    });
+    HttpCore.assertNoErrorBody(status, data);
+    const obj = this.http.assertResponseShape(
+      status,
+      data,
+      "a revocations response ({revocations: [...], hasMore})",
+      (o) => Array.isArray(o.revocations),
+    );
+    return obj as unknown as RevocationsPage;
   }
 
   // ---- RBAC: roles & users (v4, as used by the portal) ---------------------
@@ -317,29 +382,41 @@ export class PortalClient {
     return [];
   }
 
-  /** POST /api/v4/auth/webhook/secret — generate a secret valid [now, notAfter]. */
-  async createWebhookSecret(provider: string, notAfter: string): Promise<WebhookSecret> {
+  /** POST /api/v4/auth/webhook/secret — generate a secret valid [notBefore (default now), notAfter]. */
+  async createWebhookSecret(
+    provider: string,
+    notAfter: string,
+    notBefore: string = new Date().toISOString(),
+  ): Promise<WebhookSecret> {
     const { status, data } = await this.request("POST", "/api/v4/auth/webhook/secret", {
-      body: { provider, notBefore: new Date().toISOString(), notAfter },
+      body: { provider, notBefore, notAfter },
     });
     HttpCore.assertNoErrorBody(status, data);
     return (data ?? {}) as WebhookSecret;
   }
 
-  /** PATCH /api/v4/auth/webhook/secret — mark `rotate` rotated, issue a new secret. */
+  /**
+   * PATCH /api/v4/auth/webhook/secret — mark `rotate` rotated, issue a new secret.
+   * The docs say POST …/secret/rotate; live (2026-12-16) that route is a 404 and
+   * PATCH is what the server and the portal use.
+   */
   async rotateWebhookSecret(
     provider: string,
     rotate: { secret: string; notBefore: string; notAfter: string },
     notAfter: string,
+    notBefore: string = new Date().toISOString(),
   ): Promise<WebhookSecret> {
     const { status, data } = await this.request("PATCH", "/api/v4/auth/webhook/secret", {
-      body: { provider, rotate, new: { notBefore: new Date().toISOString(), notAfter } },
+      body: { provider, rotate, new: { notBefore, notAfter } },
     });
     HttpCore.assertNoErrorBody(status, data);
     return (data ?? {}) as WebhookSecret;
   }
 
-  /** DELETE /api/v4/auth/webhook/secret — the server wants exactly these four fields. */
+  /**
+   * DELETE /api/v4/auth/webhook/secret — the server wants exactly these four
+   * fields, flat. (The docs nest them under "secret"; live, that fails to parse.)
+   */
   async deleteWebhookSecret(secret: WebhookSecret & { provider: string }): Promise<void> {
     const { status, data } = await this.request("DELETE", "/api/v4/auth/webhook/secret", {
       body: {

@@ -829,8 +829,11 @@ it sends and examples:
 
 - \`server remote-execute\`: run a \`SYNC CONTEXT\` statement on connected devices.
 - \`server attachment upload <file>\` and \`server attachment get <id>\`: attachments.
+  \`get --wait 30\` keeps retrying while a blob is still on its way to the server.
 - \`server roles\`, \`server users\`, and \`server webhook-secrets\`: app permissions
   and authentication-webhook secrets, the same calls the portal makes.
+- \`server revocations create\` and \`list\`: cut off devices by user. A revocation
+  is permanent, and it only holds once your auth webhook rejects that user too.
 
 When you are done, remove the credentials from this terminal:
 `),

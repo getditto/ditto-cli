@@ -164,19 +164,30 @@ describe("PortalClient endpoints", () => {
     const form = new FormData();
     form.append("file", new Blob([new Uint8Array([1, 2, 3])]), "x.bin");
     const res = await client.uploadAttachment(form);
-    expect(calls[0]!.url).toContain("/api/v4/attachments/upload");
+    expect(calls[0]!.url).toContain("/api/v5/attachments/upload");
     expect(calls[0]!.body).toBeInstanceOf(FormData);
     expect(calls[0]!.headers["Content-Type"]).toBeUndefined();
     expect(res.id).toBe("att-1");
   });
 
-  it("getAttachment GETs /api/v4/attachments/{id} and returns bytes", async () => {
+  it("getAttachment GETs /api/v5/attachments/{id} by default and returns bytes", async () => {
     const { fetchImpl, calls } = mockFetch(() => ({ text: "PNGDATA" }));
     const client = makeClient(fetchImpl);
     const bytes = await client.getAttachment("att 1"); // space exercises encoding
-    expect(calls[0]!.url).toContain("/api/v4/attachments/att%201");
+    expect(calls[0]!.url).toContain("/api/v5/attachments/att%201");
     expect(calls[0]!.method).toBe("GET");
     expect(bytes.toString("binary")).toBe("PNGDATA");
+  });
+
+  it("attachments use v4 paths when asked (the portal's version)", async () => {
+    const { fetchImpl, calls } = mockFetch(() => ({ body: { id: "a", len: 1 } }));
+    const client = makeClient(fetchImpl);
+    await client.uploadAttachment(new FormData(), "v4");
+    await client.getAttachment("a", "v4");
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual([
+      "/app-id/api/v4/attachments/upload",
+      "/app-id/api/v4/attachments/a",
+    ]);
   });
 
   it("getAttachment maps HTTP errors", async () => {

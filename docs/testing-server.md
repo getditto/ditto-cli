@@ -192,6 +192,26 @@ Two things that are **not** bugs:
   ```
   Expect: `Refusing to write binary to the terminal…`, exit 2.
 
+- [ ] **v5 is the default; v4 still works** (the request path is the only difference)
+  ```bash
+  dittosh server attachment upload /tmp/att.txt --api-version v4
+  dittosh server attachment get <id> --api-version v4 | cmp - /tmp/att.txt
+  ```
+
+- [ ] **`--wait` on a missing blob gives up at the deadline**
+  ```bash
+  dittosh server attachment get RUGMUxzHDRH1x94uH_QcrkzUhV5-j6oFd1c9eAFMxNZDmQ --wait 3 -o /tmp/x; echo "exit: $?"
+  ```
+  Expect: `Attachment not found yet; retrying for up to 3s…`, then
+  `HTTP 404 … Attachment not found (still missing after waiting 3s; …)`, exit 1,
+  after about 3 s. A real blob still in transit downloads once it lands.
+
+- [ ] **Bad `--wait` → exit 2, no request:** `--wait 0`, `--wait abc`, `--wait 3601`.
+
+The local self-managed Big Peer (`retail`, 1.59) answers upload *and* download
+with HTTP 500 "Internal error" on both v4 and v5 (server side; `--wait` does not
+retry a 500); run this section against SaaS.
+
 ## 6. RBAC (roles / users) — portal-internal, undocumented
 
 - [ ] **roles list**
@@ -227,12 +247,22 @@ Two things that are **not** bugs:
   dittosh server users delete "auth0|test-user" -y
   ```
 
-## 7. Webhook secrets — portal-internal, undocumented
+## 7. Webhook secrets
 
-**Prerequisite:** the provider must already exist — i.e. an auth webhook must
-be configured for the app (portal → app → Auth). This API cannot create
-providers: against a nonexistent provider, `list` and `create` both fail with
-`HTTP 400 … Provider '<name>' not found` (exit 1). Verified live.
+**Prerequisite:** the provider must already exist and be an auth *webhook*
+provider (portal → app → Auth). This API cannot create providers: against a
+nonexistent provider, `list` and `create` both fail with
+`HTTP 400 … Provider '<name>' not found` (exit 1); against a non-webhook
+provider such as `__playgroundProvider`, with `… Provider is not a TokenWebhook
+provider`. Verified live. Older self-managed Big Peers (1.59) have no route:
+every call answers an empty 404 (`list` prints `[]`, the others say the
+deployment predates webhook secrets).
+
+**Wire forms (checked live on SaaS, 2026-12-16).** The CLI sends rotate as
+`PATCH /api/v4/auth/webhook/secret` and delete with a flat
+`{provider, secret, notBefore, notAfter}` body, as the portal does. The docs'
+`POST …/secret/rotate` is a 404 and their nested delete body
+(`{"provider", "secret": {…}}`) fails with `400 Encoding Error: Bad JSON`.
 
 Destructive — secrets sign your auth webhook traffic. Use a dedicated test
 provider, not your production one.
@@ -262,6 +292,17 @@ provider, not your production one.
   dittosh server webhook-secrets create --provider "$PROVIDER" --not-after someday; echo "exit: $?"
   ```
 
+- [ ] **`--not-before` on create and rotate** (a future start lets you deploy the
+      secret before Ditto signs with it)
+  ```bash
+  dittosh server webhook-secrets create --provider "$PROVIDER" \
+    --not-before 2027-01-01T00:00:00Z --not-after 2027-06-01T00:00:00Z
+  dittosh server webhook-secrets rotate --provider "$PROVIDER" --secret "$SECRET" \
+    --not-before 2027-01-01T00:00:00Z --not-after 2027-06-01T00:00:00Z
+  ```
+  Expect: the printed secret carries the requested `notBefore`.
+  `--not-before` at or after `--not-after` → exit 2, no request.
+
 ## 8. Config precedence
 
 - [ ] **Flags beat env beat .env**
@@ -278,3 +319,42 @@ provider, not your production one.
   ```bash
   dittosh server execute "SELECT 1" --api-version v9; echo "exit: $?"
   ```
+
+## 9. Revocations (docs.ditto.live/cloud/revocations)
+
+**Permanent.** There is no delete endpoint. On a shared app, only create
+revocations whose filter matches no real identity (a made-up `userID`).
+Older self-managed Big Peers (1.59) have no route: an empty 404, reported as
+"revocations are not available on this deployment".
+
+- [ ] **list (paged)**
+  ```bash
+  dittosh server revocations list
+  dittosh server revocations list --limit 1          # stderr: (more pages — continue with --cursor …)
+  dittosh server revocations list --filter-contains dittosh-test
+  ```
+
+- [ ] **Bad cursor → exit 1:** `dittosh server revocations list --cursor nope`
+  Expect: `HTTP 400 … Invalid cursor format. Cursor must be a valid UUID.`
+
+- [ ] **create needs confirmation**
+  ```bash
+  dittosh server revocations create --filter "userID == 'x'" --reason test < /dev/null; echo "exit: $?"
+  ```
+  Expect: `… pass -y/--yes to confirm (non-interactive)`, exit 2, nothing sent.
+
+- [ ] **Rejected filter → exit 1, nothing stored**
+  ```bash
+  dittosh server revocations create --filter "deviceId == 'x'" --reason test -y; echo "exit: $?"
+  ```
+  Expect: `HTTP 400 … Invalid field name 'deviceId'. Only 'userID' and
+  'identityServiceMetadata' are allowed in revocation filters`. A DQL syntax
+  error (`--filter "userID =="`) is a 400 with the parser message.
+
+- [ ] **create → list** (permanent; use a throwaway identity)
+  ```bash
+  ID="dittosh-test-$(date +%s)"
+  dittosh server revocations create --filter "userID == '$ID'" --reason "dittosh manual test" -y
+  dittosh server revocations list --filter-contains "$ID"
+  ```
+  Expect: `{"_id": "<uuidv7>", "transactionId": n}`, then one row with that filter.

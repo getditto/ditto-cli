@@ -295,6 +295,7 @@ describe("e2e: dittosh server help documents itself", () => {
       "roles",
       "users",
       "webhook-secrets",
+      "revocations",
       "doctor",
       "DITTOSH_SERVER_URL",
       "DITTOSH_SERVER_API_KEY",
@@ -596,6 +597,9 @@ describe("e2e: dittosh server RBAC + webhook writes against the mock", () => {
       const r = await cli(["server", "attachment", "upload", file]);
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({ id: "att-9", len: 4 });
+      expect(requests.at(-1)!.url).toBe("/app-id/api/v5/attachments/upload");
+      const v4 = await cli(["server", "attachment", "upload", file, "--api-version", "v4"]);
+      expect(v4.exitCode).toBe(0);
       expect(requests.at(-1)!.url).toBe("/app-id/api/v4/attachments/upload");
     } finally {
       responder = prev;
@@ -624,6 +628,205 @@ describe("e2e: dittosh server RBAC + webhook writes against the mock", () => {
       expect(parsed[0].peer.peerKeyString).toBe("pk1");
       expect(parsed[0].items).toEqual([{ a: 1 }]);
       expect(requests.at(-1)!.url).toBe("/app-id/api/v5/sync/remote_execute");
+    } finally {
+      responder = prev;
+    }
+  });
+});
+
+describe("e2e: dittosh server Phase A (revocations, attachment --wait, --not-before)", () => {
+  it("revocations create -y → list, against the mock", async () => {
+    const rev = {
+      _id: "019502ab-7c3e-7abc-8def-1234567890ab",
+      filter: "userID == 'alice'",
+      reason: "Employee offboarded",
+      createdAt: "2025-01-15T10:00:00Z",
+    };
+    const prev = responder;
+    responder = (req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.method === "POST") res.end(JSON.stringify({ ...rev, transactionId: 7 }));
+      else res.end(JSON.stringify({ revocations: [rev], hasMore: true, cursor: rev._id }));
+    };
+    try {
+      const c = await cli([
+        "server",
+        "revocations",
+        "create",
+        "--filter",
+        "userID == 'alice'",
+        "--reason",
+        "Employee offboarded",
+        "-y",
+      ]);
+      expect(c.exitCode).toBe(0);
+      expect(JSON.parse(c.stdout)).toEqual({ _id: rev._id, transactionId: 7 });
+      const post = requests.at(-1)!;
+      expect(post.url).toBe("/app-id/api/v4/auth/revocations");
+      expect(JSON.parse(post.body)).toEqual({
+        filter: "userID == 'alice'",
+        reason: "Employee offboarded",
+      });
+
+      const l = await cli([
+        "server",
+        "revocations",
+        "list",
+        "--filter-contains",
+        "alice",
+        "--limit",
+        "1",
+      ]);
+      expect(l.exitCode).toBe(0);
+      expect(JSON.parse(l.stdout)).toEqual([rev]);
+      expect(l.stderr).toContain(`--cursor ${rev._id}`);
+      expect(requests.at(-1)!.url).toBe(
+        "/app-id/api/v4/auth/revocations?filter_contains=alice&limit=1",
+      );
+    } finally {
+      responder = prev;
+    }
+  });
+
+  it("revocations create without -y, piped → exit 2 and nothing sent", async () => {
+    const before = requests.length;
+    const r = await cli([
+      "server",
+      "revocations",
+      "create",
+      "--filter",
+      "userID == 'a'",
+      "--reason",
+      "r",
+    ]);
+    expect(r.exitCode).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toContain("pass -y/--yes");
+    expect(requests.length).toBe(before);
+  });
+
+  it("revocations create --help warns to reject the identity in the webhook first", async () => {
+    const r = await cli(["server", "revocations", "create", "--help"]);
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("FIRST make your auth webhook reject the matching identities");
+    expect(r.stdout).toContain("permanent");
+  });
+
+  it("attachment get --wait retries 404 until the blob arrives (v5 URL)", async () => {
+    const dir = tmpDataDir("dittosh-e2e-wait-");
+    let hits = 0;
+    const prev = responder;
+    responder = (_req, res) => {
+      if (hits++ < 2) {
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ message: "Attachment not found" }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      res.end(Buffer.from("blob!"));
+    };
+    try {
+      const out = path.join(dir, "out.bin");
+      const r = await cli(["server", "attachment", "get", "att-7", "--wait", "10", "-o", out]);
+      expect(r.exitCode).toBe(0);
+      expect(r.stderr).toContain("retrying for up to 10s");
+      expect(fs.readFileSync(out, "utf8")).toBe("blob!");
+      expect(hits).toBe(3);
+      expect(requests.at(-1)!.url).toBe("/app-id/api/v5/attachments/att-7");
+    } finally {
+      responder = prev;
+      rmrf(dir);
+    }
+  });
+
+  it("attachment get --wait gives up at the deadline → exit 1", async () => {
+    const dir = tmpDataDir("dittosh-e2e-wait-");
+    const prev = responder;
+    responder = (_req, res) => {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "Attachment not found" }));
+    };
+    try {
+      const r = await cli([
+        "server",
+        "attachment",
+        "get",
+        "att-missing",
+        "--wait",
+        "1",
+        "-o",
+        path.join(dir, "o.bin"),
+      ]);
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("still missing after waiting 1s");
+      expect(r.stdout).toBe("");
+    } finally {
+      responder = prev;
+      rmrf(dir);
+    }
+  });
+
+  it("webhook-secrets create/rotate send --not-before", async () => {
+    const existing = { secret: "s1", notBefore: "a", notAfter: "b" };
+    const prev = responder;
+    responder = (req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.method === "GET") res.end(JSON.stringify({ secret: [existing] }));
+      else res.end(JSON.stringify({ secret: "new", notBefore: "x", notAfter: "y" }));
+    };
+    const nb = "2026-12-20T00:00:00Z";
+    const na = "2027-12-20T00:00:00Z";
+    try {
+      const c = await cli([
+        "server",
+        "webhook-secrets",
+        "create",
+        "--provider",
+        "p1",
+        "--not-before",
+        nb,
+        "--not-after",
+        na,
+      ]);
+      expect(c.exitCode).toBe(0);
+      expect(JSON.parse(requests.at(-1)!.body)).toEqual({
+        provider: "p1",
+        notBefore: nb,
+        notAfter: na,
+      });
+
+      const ro = await cli([
+        "server",
+        "webhook-secrets",
+        "rotate",
+        "--provider",
+        "p1",
+        "--secret",
+        "s1",
+        "--not-before",
+        nb,
+        "--not-after",
+        na,
+      ]);
+      expect(ro.exitCode).toBe(0);
+      const patch = requests.at(-1)!;
+      expect(patch.method).toBe("PATCH");
+      expect(patch.url).toBe("/app-id/api/v4/auth/webhook/secret");
+      expect(JSON.parse(patch.body).new).toEqual({ notBefore: nb, notAfter: na });
+
+      const bad = await cli([
+        "server",
+        "webhook-secrets",
+        "create",
+        "--provider",
+        "p1",
+        "--not-before",
+        na,
+        "--not-after",
+        nb,
+      ]);
+      expect(bad.exitCode).toBe(2);
+      expect(bad.stderr).toContain("must be earlier than --not-after");
     } finally {
       responder = prev;
     }

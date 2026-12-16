@@ -213,13 +213,14 @@ Find the URL in the portal → your app → "Connecting via HTTP" → **Cloud UR
 |---|---|
 | `server execute [statement]` (alias `exec`) | `POST /api/v5/store/execute` — any DQL: SELECT/INSERT/UPDATE/DELETE/EXPLAIN/…; `-e`/`-f`/stdin batch, `-p`/`--args`, `--txn-id`, `--api-version v4\|v5`, `--timeout` (default 120s) |
 | `server remote-execute <statement>` | `POST /api/v5/sync/remote_execute` — run DQL on connected edge peers (statement must start with `SYNC CONTEXT`) |
-| `server attachment upload <file>` / `get <id>` | `POST /api/v4/attachments/upload` (multipart) / `GET /api/v4/attachments/{id}` (raw bytes; refuses to dump binary to a terminal — use `-o` or pipe) |
+| `server attachment upload <file>` / `get <id>` | `POST /api/v5/attachments/upload` (multipart) / `GET /api/v5/attachments/{id}` (raw bytes; refuses to dump binary to a terminal — use `-o` or pipe); `--api-version v4` for the portal's paths; `get --wait <seconds>` retries the 404 a blob still in transit returns |
 | `server roles list/create/delete` | `/api/v4/auth/roles` — Big Peer RBAC roles (portal-internal API) |
 | `server users list/set-roles/delete` | `/api/v4/auth/users` — app users and their role sets (portal-internal API) |
-| `server webhook-secrets list/create/rotate/delete` | `/api/v4/auth/webhook/secret` — auth-webhook HMAC secrets (portal-internal API) |
+| `server webhook-secrets list/create/rotate/delete` | `/api/v4/auth/webhook/secret` — auth-webhook HMAC secrets; `--not-before` on `create`/`rotate`. Rotate is `PATCH` and delete takes a flat body, as the portal sends them (the server rejects the documented `POST …/rotate` and nested delete body) |
+| `server revocations create/list` | `/api/v4/auth/revocations` — revoke peer certificates by a DQL filter over `userID`/`identityServiceMetadata`. **Permanent** (no delete endpoint); `create` always confirms (`-y` to skip). Make your auth webhook reject the identity first, or the peer just re-authenticates. `list` takes `--filter-contains`, `--limit`, `--cursor` |
 | `server doctor` | config → connection → auth probe; exit 3 on any failure |
 
-The legacy pre-DQL store API (`find`/`findbyid`/`count`/`write`) is deliberately not supported — `server execute` covers it with full DQL. Every command's `--help` documents its request body and examples (the RBAC/webhook endpoints aren't publicly documented — the help text is the reference). Batch mode: auth/connection failures stop the batch with exit 3 even under `--continue-on-error`; a timeout does *not* mean the statement failed — a mutation may still commit server-side.
+The legacy pre-DQL store API (`find`/`findbyid`/`count`/`write`) is deliberately not supported — `server execute` covers it with full DQL. Every command's `--help` documents its request body and examples (the RBAC endpoints aren't publicly documented — the help text is the reference). Batch mode: auth/connection failures stop the batch with exit 3 even under `--continue-on-error`; a timeout does *not* mean the statement failed — a mutation may still commit server-side.
 
 ### Global flags
 
