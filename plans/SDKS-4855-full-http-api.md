@@ -41,12 +41,12 @@ Status: ✅ shipped (M9) · 🟡 shipped, needs a change · ❌ missing.
 | `POST /api/v4/store/findbyid` | ✅ | ✅ (legacy) | ❌ | C |
 | `POST /api/v3/store/count` | ✅ | ✅ (legacy) | ❌ | C |
 | `POST /api/v4/store/write` (update/upsert/remove) | ✅ | ✅ (legacy) | ❌ | C |
-| `POST /api/v{4,5}/attachments/upload`, `GET …/attachments/{id}` | v4 | v5 | 🟡 v4 only, no retry | A |
+| `POST /api/v{4,5}/attachments/upload`, `GET …/attachments/{id}` | v4 | v5 | ✅ v5 default, `--api-version v4`, `get --wait` | A |
 | `GET/POST/DELETE /api/v4/auth/roles[/{name}]` | ✅ | ❌ | ✅ `server roles` | — |
 | `GET/PATCH/DELETE /api/v4/auth/users[/{id}]` | ✅ | ❌ | ✅ `server users` | — |
-| `GET/POST/DELETE /api/v4/auth/webhook/secret` | ✅ | ✅ | 🟡 no `--not-before` | A |
-| rotate webhook secret | `PATCH …/webhook/secret` | `POST …/webhook/secret/rotate` | 🟡 portal form | A (verify) |
-| `POST/GET /api/v4/auth/revocations` | ❌ | ✅ | ❌ | A |
+| `GET/POST/DELETE /api/v4/auth/webhook/secret` | ✅ | ✅ (delete body wrong) | ✅ `--not-before` | A |
+| rotate webhook secret | `PATCH …/webhook/secret` | `POST …/webhook/secret/rotate` (404 live) | ✅ portal form, verified | A |
+| `POST/GET /api/v4/auth/revocations` | ❌ | ✅ | ✅ `server revocations` | A |
 | `POST {auth-url}/_ditto/auth/http_login` (JWT exchange) | ✅ | ✅ | ❌ | B |
 
 ### Operator Management API: `{operator-url}/namespace/{ns}/bigPeer/{bp}/…`
@@ -132,12 +132,57 @@ vendored spec makes `npm run specs:sync -- --check` exit 1.
 
 ### Phase A: finish the app API (small)
 
-- [ ] `server revocations create --filter <dql> --reason <text>`: always confirms (permanent, no delete endpoint); help text warns to reject the identity in the auth webhook first; prints `{_id, transactionId}`.
-- [ ] `server revocations list [--filter-contains s] [--limit n] [--cursor c]`: cursor paging note like `roles list`.
-- [ ] Attachments: `--api-version v4|v5`, default v5 (docs); `get --wait <seconds>` retries 404 with backoff (blob still arriving, per docs).
-- [ ] Webhook secrets: `--not-before` on `create` and `rotate`.
-- [ ] **Live check** rotate/delete wire forms (portal `PATCH` + flat body vs docs `POST …/rotate` + nested body). Keep what the server accepts; file a docs issue for the other.
-- [ ] e2e + unit; extend `docs/testing-server.md`.
+- [x] `server revocations create --filter <dql> --reason <text>`: always confirms (permanent, no delete endpoint); help text warns to reject the identity in the auth webhook first; prints `{_id, transactionId}`.
+- [x] `server revocations list [--filter-contains s] [--limit n] [--cursor c]`: cursor paging note like `roles list`.
+- [x] Attachments: `--api-version v4|v5`, default v5 (docs); `get --wait <seconds>` retries 404 with backoff (blob still arriving, per docs).
+- [x] Webhook secrets: `--not-before` on `create` and `rotate`.
+- [x] **Live check** rotate/delete wire forms (portal `PATCH` + flat body vs docs `POST …/rotate` + nested body). Keep what the server accepts; file a docs issue for the other.
+- [x] e2e + unit; extend `docs/testing-server.md`.
+
+**Validated (2026-12-16).** `npm run typecheck`, `npm run lint`, `npm test`
+(79 files, 1325 tests) and `npm run coverage` (94.0 / 89.5 / 97.0 / 95.2) all
+exit 0. Built CLI before Phase A (`84d6fcd`, scratchpad worktree) vs after, same
+28 `server` scenarios against SaaS (repo `.env`) and the local `retail` Big Peer
+(ingress port-forward on 8081, probed 200 several times before each run):
+doctor, SELECT/params/EXPLAIN/v4, DQL error, remote-execute (usage + no peer),
+attachment get (missing, malformed), roles/users list, webhook-secrets
+list/create/rotate/delete against a missing and a non-webhook provider, bad date,
+401 with a bad key, INSERT/UPDATE/SELECT/DELETE, connection refused, a 2 s timeout
+(blackhole listener), bad URL, piped stdin, bad `--api-version`. SaaS: exit code,
+stdout and stderr identical once transaction IDs are masked (attachment get now
+goes to v5 with the same output). Local: identical except one intended change,
+`webhook-secrets create` on a Big Peer without the route now adds "webhook
+secrets are not available on this deployment" to the empty 404 (same exit 1).
+New commands, SaaS: `revocations list` (empty, `--limit`, `--filter-contains`),
+bad cursor → 400 "Cursor must be a valid UUID" (exit 1), `create` piped without
+`-y` → exit 2 and nothing sent, field `deviceId` → 400 naming the allowed fields,
+a DQL syntax error → 400 with the parser message; two real revocations created
+(`userID == 'dittosh-phase-a-test-1797451369-{1,2}'`, throwaway identities,
+`_id` `01a28073-4ccf-…` and `01a28073-4dcc-…`; **permanent on the SaaS dev app**)
+and paged with `--limit 1` + the printed `--cursor`. Attachments: a 200 KB random
+blob uploaded with v5 (default) and v4 (same id), downloaded byte-identical on
+v5 `-o`, v5 piped, v4 `-o`, and `--wait 10` (no retry when present); `--wait 3`
+on a missing id announces the retry and fails after ~3 s with "still missing
+after waiting 3s" (exit 1); `--wait 0` / `--api-version v3` → exit 2. Webhook
+`--not-before`: create against `__playgroundProvider` and a missing provider
+reaches the server and gets its provider 400s; `--not-before` after `--not-after`
+or unparseable → exit 2, no request. Local `retail` (1.59): revocations list and
+create → empty 404 with the new "not available on this deployment" hint (exit 1);
+attachment upload **and download** → HTTP 500 on v4 and v5 (server side; `--wait`
+does not retry a 500); webhook create → the new hint, list → `[]`.
+**Wire-form finding (SaaS):** the server routes only the portal's forms.
+`PATCH /auth/webhook/secret` with a flat body reaches provider validation; the
+docs' `POST …/secret/rotate` is a 404 (any body); the docs' nested DELETE body
+fails with `400 Encoding Error: Bad JSON … invalid type: map, expected a string`.
+The CLI keeps the portal forms; `POST …/rotate` is marked `notServed` in
+`api-coverage.test.ts`. **Docs issue to file** (docs.ditto.live/cloud/webhook-security):
+rotate is `PATCH /api/v4/auth/webhook/secret`; delete takes `secret`,
+`notBefore`, `notAfter` flat beside `provider`.
+**Not verified live:** the webhook-secret happy path (create → rotate → delete
+returning real secrets). The SaaS dev app has no TokenWebhook provider (only
+`__playgroundProvider`) and the local Big Peer has no webhook route. Covered by
+unit + e2e against mocks; rerun `docs/testing-server.md` section 7 once a test
+webhook provider is configured on the app.
 
 ### Phase B: JWT login (medium)
 

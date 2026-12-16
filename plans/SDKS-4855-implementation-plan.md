@@ -201,7 +201,7 @@ Branch: `aaronlabeau/sdks-4855-dql-cli-tool`. This file is the working checklist
 **Goal:** every public HTTP API the portal uses (Ditto Server + Operator), plus generated local classic/vNext setups (YAML + commands) to test against. All in PR #4. Full plan, endpoint inventory, and open questions: `plans/SDKS-4855-full-http-api.md`.
 
 - [x] Phase 0 — shared HTTP core, `{error:{code,message}}` envelope, vendored specs + spec coverage test, AGENTS.md hard-rule rewording (approved)
-- [ ] Phase A — `server revocations`, attachments v5 + `--wait`, webhook `--not-before`, live check of webhook rotate/delete wire forms
+- [x] Phase A — `server revocations`, attachments v5 + `--wait`, webhook `--not-before`, live check of webhook rotate/delete wire forms (validated 2026-12-16; webhook happy path not live-verified: no TokenWebhook provider on the dev app)
 - [ ] Phase B — `server login` (JWT `http_login`) + `--token`/`DITTOSH_SERVER_TOKEN`
 - [ ] Phase C — `server legacy find|findbyid|count|write`
 - [ ] Phase D — `dittosh operator` (apps, api-keys, replications, data-bridges, providers, doctor)
