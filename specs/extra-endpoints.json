@@ -1,0 +1,29 @@
+{
+  "_comment": "Public HTTP endpoints the portal or the docs use that are not in specs/*.openapi.json. Paths are relative to the app URL ({cloud-url}/{app-id}) except http_login, which is relative to the auth URL. Refresh by hand against cloud-services portal/core/src/api/rpcClient.ts and docs.ditto.live/cloud. tests/unit/api-coverage.test.ts requires every entry to map to a CLI command.",
+  "dittoServer": [
+    { "method": "POST", "path": "/api/v5/store/execute", "source": "portal rpcClient (default version); docs http-api/auth-and-params" },
+    { "method": "POST", "path": "/api/v5/sync/remote_execute", "source": "portal rpcClient (spec lists it under /api/v4)" },
+    { "method": "POST", "path": "/api/v3/store/count", "source": "portal rpcClient (spec lists it under /api/v4)" },
+    { "method": "POST", "path": "/api/v4/attachments/upload", "source": "portal rpcClient" },
+    { "method": "GET", "path": "/api/v4/attachments/{id}", "source": "portal rpcClient" },
+    { "method": "POST", "path": "/api/v5/attachments/upload", "source": "docs cloud/http-api/attachments" },
+    { "method": "GET", "path": "/api/v5/attachments/{id}", "source": "docs cloud/http-api/attachments" },
+    { "method": "GET", "path": "/api/v4/auth/roles", "source": "portal rpcClient; PORT-1016 contract" },
+    { "method": "POST", "path": "/api/v4/auth/roles", "source": "portal rpcClient; PORT-1016 contract" },
+    { "method": "DELETE", "path": "/api/v4/auth/roles/{name}", "source": "portal rpcClient; PORT-1016 contract" },
+    { "method": "GET", "path": "/api/v4/auth/users", "source": "portal rpcClient; PORT-1016 contract" },
+    { "method": "PATCH", "path": "/api/v4/auth/users/{userId}", "source": "portal rpcClient; PORT-1016 contract" },
+    { "method": "DELETE", "path": "/api/v4/auth/users/{userId}", "source": "portal rpcClient; PORT-1016 contract" },
+    { "method": "GET", "path": "/api/v4/auth/webhook/secret", "source": "portal rpcClient; docs cloud/webhook-security" },
+    { "method": "POST", "path": "/api/v4/auth/webhook/secret", "source": "portal rpcClient; docs cloud/webhook-security" },
+    { "method": "PATCH", "path": "/api/v4/auth/webhook/secret", "source": "portal rpcClient (rotate)" },
+    { "method": "DELETE", "path": "/api/v4/auth/webhook/secret", "source": "portal rpcClient; docs cloud/webhook-security" },
+    { "method": "POST", "path": "/api/v4/auth/webhook/secret/rotate", "source": "docs cloud/webhook-security (rotate; differs from the portal)" },
+    { "method": "POST", "path": "/api/v4/auth/revocations", "source": "docs cloud/revocations" },
+    { "method": "GET", "path": "/api/v4/auth/revocations", "source": "docs cloud/revocations" },
+    { "method": "POST", "path": "/_ditto/auth/http_login", "source": "portal rpcClient rpcLogin; docs cloud/http-api/auth-and-params" }
+  ],
+  "operator": [
+    { "method": "DELETE", "path": "/namespace/{namespace}/bigPeer/{big_peer_name}/app/{app_name}/provider/{provider_name}", "source": "portal operatorClient deleteProvider (the spec uses POST)" }
+  ]
+}

@@ -198,14 +198,14 @@ Branch: `aaronlabeau/sdks-4855-dql-cli-tool`. This file is the working checklist
 
 ## M10 — Full portal HTTP API (`dittosh server` + `dittosh operator` + `dittosh cluster`)
 
-**Goal:** every public HTTP API the portal uses (Ditto Server + Operator), plus one-command local classic/vNext clusters to test against. All in PR #4. Full plan, endpoint inventory, and open questions: `plans/SDKS-4855-full-http-api.md`.
+**Goal:** every public HTTP API the portal uses (Ditto Server + Operator), plus generated local classic/vNext setups (YAML + commands) to test against. All in PR #4. Full plan, endpoint inventory, and open questions: `plans/SDKS-4855-full-http-api.md`.
 
-- [ ] Phase 0 — shared HTTP core, `{error:{code,message}}` envelope, vendored specs + spec coverage test, AGENTS.md hard-rule rewording (approved)
+- [x] Phase 0 — shared HTTP core, `{error:{code,message}}` envelope, vendored specs + spec coverage test, AGENTS.md hard-rule rewording (approved)
 - [ ] Phase A — `server revocations`, attachments v5 + `--wait`, webhook `--not-before`, live check of webhook rotate/delete wire forms
 - [ ] Phase B — `server login` (JWT `http_login`) + `--token`/`DITTOSH_SERVER_TOKEN`
 - [ ] Phase C — `server legacy find|findbyid|count|write`
 - [ ] Phase D — `dittosh operator` (apps, api-keys, replications, data-bridges, providers, doctor)
-- [ ] Phase F — `dittosh operator install` + `dittosh cluster up --profile classic|vnext` (one-command local Big Peer + portal), `connect`/`token`/`status`/`down`
+- [ ] Phase F: `dittosh cluster init --profile classic|vnext` (writes operator values + Big Peer YAML + .env, prints the helm/kubectl commands to run; installs nothing) and read-only `cluster check`
 - [ ] Phase E — spec coverage green, release notes
 
 ## Cross-cutting checklist (every milestone)

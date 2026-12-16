@@ -6,7 +6,7 @@ The Ditto CLI: an npm/Homebrew-installable TypeScript CLI (binary `dittosh` — 
 
 ## Hard rules (from the spec — do not regress)
 
-- **Offline-only local store.** Never call `startSync()`. No `--sync`, no user-supplied SDK credentials (`--app-id`/`--license`, config commands). Every install shares one app ID — sync would leak data between users on a LAN. (The `server` group below is the explicit exception in kind, not in mechanism: it's a plain HTTPS client for the portal's HTTP API with user-provided portal API keys — it never starts sync and never touches the local store or the SDK token.)
+- **No credentials needed to learn DQL; Ditto Server needs the user's own.** The local store (`dql`, `tutorial`, datasets, bench) is offline-only and needs no account: never call `startSync()`, no `--sync`, no user-supplied SDK credentials (`--app-id`/`--license`, config commands). Every install shares one app ID — sync would leak data between users on a LAN. Talking to a Ditto Server or Ditto Operator (`server`, `operator` groups) requires credentials the user provides (API key, JWT, operator token) via flags, env, or a cwd `.env`. Those are plain HTTPS clients: they never start sync, never touch the local store or the embedded SDK token, and never save credentials themselves.
 - **Dev credentials:** repo-root `.env` (`DATABASE_ID`, `OFFLINE_TOKEN`, `EXPIRE_ON`; aliases `DQL_OFFLINE_LICENSE`/`DITTO_APP_ID`), gitignored, honored only in dev builds. Release builds (`RELEASE=true npm run build`) ignore env credentials and use the stamped, obfuscated embedded token (`scripts/stamp-token.ts`, M8).
 - **Server credentials (`dittosh server`):** `--url`/`--api-key` flags > shell env `DITTOSH_SERVER_URL`/`DITTOSH_SERVER_API_KEY` (aliases `DITTO_CLOUD_URL`/`DITTO_API_KEY`) > cwd `.env`. Missing → exit 3. The API key is never printed and is redacted from error messages.
 - **stdout is sacred.** Query results are the only thing on stdout (JSON when piped). Progress, warnings, banners, SDK logs → stderr. Never break this (jq composability is a feature).
@@ -18,7 +18,9 @@ The Ditto CLI: an npm/Homebrew-installable TypeScript CLI (binary `dittosh` — 
 
 - `src/cli/` — commander entry (`index.ts`), injected version (`version.ts`, tsup `define`), `groups/` per command group (`dql`, `server`, `skills`, `system`, `tutorial`)
 - `src/cli/groups/server/` — `dittosh server` wiring: `common.ts` (flags/connect/error mapping/confirm), `store.ts` (execute/remote-execute), `attachments.ts`, `rbac.ts` (roles/users), `webhooks.ts`, `doctor.ts`. Thin glue; logic lives in `src/server/`. The legacy pre-DQL store API (find/findbyid/count/write) is deliberately NOT implemented — `server execute` covers it.
-- `src/server/` — portal HTTP API: `config.ts` (flags > shell env > cwd `.env`; URL normalize; sources), `client.ts` (`PortalClient`, injectable `FetchLike`, `PortalApiError`/`PortalConnectionError`, key redaction), `run.ts` (execute/remote-execute rendering through `src/render/`).
+- `src/http/core.ts` — shared HTTPS transport for every remote client (`HttpCore`: injectable `FetchLike`, timeouts, connection/timeout/API error mapping and exit codes, bearer redaction, `parseErrorBody` for all known error envelopes, fail-closed shape checks).
+- `src/server/` — portal HTTP API: `config.ts` (flags > shell env > cwd `.env`; URL normalize; sources), `client.ts` (`PortalClient` on `HttpCore`; `PortalApiError`/`PortalConnectionError`/`PortalTimeoutError` are the shared error classes; RBAC error hints), `run.ts` (execute/remote-execute rendering through `src/render/`).
+- `specs/` — vendored public OpenAPI specs (Ditto Server, Operator) + `extra-endpoints.json` (portal/docs-only endpoints). `tests/unit/api-coverage.test.ts` maps every endpoint to a CLI command or a pending M10 phase; refresh with `npm run specs:sync`.
 - `src/config/` — data-dir resolution (`--data-dir` > `DITTOSH_DATA_DIR` > OS default), config dir (`DITTOSH_CONFIG_DIR` > OS default; env-paths caches homedir at module load, so tests must use this override, not `$HOME`), persisted state (one-time warnings, update cache)
 - `src/identity/` — token loading (dev env / release reassembly), expiry
 - `src/ditto/session.ts` — the only SDK touchpoint: init/open/close, log taming, lock mapping; enables the startup-gated `system:metrics` exporter (`systemParameters`)
@@ -45,6 +47,7 @@ npm run test:unit|test:int|test:e2e
 npm run typecheck          # tsc --noEmit
 npm run lint               # biome check
 npm run spike:a            # SDK init/token/DQL smoke script
+npm run specs:sync         # refresh specs/*.openapi.json from docs.ditto.live (--check: exit 1 if stale)
 scripts/install-release.sh # stamp token → RELEASE=true build → npm i -g . (installs `dittosh` globally)
 npm run release:homebrew   # real `brew install` of the release formula: this Mac + Linux arm64/x64 in Docker (`scripts/test-homebrew.sh mac --keep` leaves the Mac install to try)
 ```

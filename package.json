@@ -46,7 +46,8 @@
     "coverage": "vitest run --coverage --project unit --project integration",
     "stamp:token": "tsx --env-file=.env scripts/stamp-token.ts",
     "spike:a": "node --env-file=.env scripts/spike-a.mjs",
-    "spike:c": "node --env-file=.env scripts/spike-c.mjs"
+    "spike:c": "node --env-file=.env scripts/spike-c.mjs",
+    "specs:sync": "tsx scripts/sync-api-specs.ts"
   },
   "dependencies": {
     "@dittolive/ditto": "^5.3.0",
