@@ -17,7 +17,7 @@ const ROOT = path.resolve(import.meta.dirname, "../..");
  * `notServed`: documented, but Ditto Server has no such route (checked live);
  * the reason names the command that covers the operation and the docs issue.
  */
-type Mapping = { cmd: string } | { pending: "B" | "C" | "D" } | { notServed: string };
+type Mapping = { cmd: string } | { pending: "C" | "D" } | { notServed: string };
 
 const OP = "/namespace/{namespace}/bigPeer/{big_peer_name}/app";
 const COVERAGE: Record<string, Mapping> = {
@@ -52,7 +52,7 @@ const COVERAGE: Record<string, Mapping> = {
   },
   "POST /api/v4/auth/revocations": { cmd: "server revocations create" },
   "GET /api/v4/auth/revocations": { cmd: "server revocations list" },
-  "POST /_ditto/auth/http_login": { pending: "B" },
+  "POST /_ditto/auth/http_login": { cmd: "server login" },
   // Operator Management API
   [`GET ${OP}`]: { pending: "D" },
   [`POST ${OP}`]: { pending: "D" },
@@ -145,6 +145,6 @@ describe("public HTTP API coverage", () => {
     for (const m of Object.values(COVERAGE)) {
       if ("pending" in m) pending[m.pending] = (pending[m.pending] ?? 0) + 1;
     }
-    expect(pending).toEqual({ B: 1, C: 5, D: 22 });
+    expect(pending).toEqual({ C: 5, D: 22 });
   });
 });

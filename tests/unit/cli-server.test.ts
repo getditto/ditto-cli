@@ -15,6 +15,8 @@ const SERVER_ENV_VARS = [
   "DITTOSH_SERVER_API_KEY",
   "DITTO_CLOUD_URL",
   "DITTO_API_KEY",
+  "DITTOSH_SERVER_TOKEN",
+  "DITTOSH_SERVER_APP_TOKEN",
 ];
 
 let outSpy: ReturnType<typeof vi.spyOn>;
@@ -1012,5 +1014,205 @@ describe("server revocations", () => {
     ]);
     expect(process.exitCode).toBe(3);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("server login", () => {
+  const LOGIN_OK = {
+    body: { httpToken: "jwt.token.value", tokenExpiry: "2099-01-01T00:00:00Z" },
+  };
+  const URL_ONLY = () => {
+    process.env.DITTOSH_SERVER_URL = "https://mock.example/app-42";
+  };
+
+  it("prints only the token on stdout; expiry on stderr; posts to the URL origin", async () => {
+    URL_ONLY();
+    process.env.DITTOSH_SERVER_APP_TOKEN = "app-tok";
+    const { program, calls } = buildProgram(() => LOGIN_OK);
+    await run(program, ["server", "login", "--provider", "hook"]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(stdout()).toBe("jwt.token.value");
+    expect(stderr()).toContain("Token expires 2099-01-01T00:00:00.000Z");
+    expect(stderr()).not.toContain("app-tok");
+    expect(calls[0]!.url).toBe("https://mock.example/_ditto/auth/http_login");
+    expect(Object.fromEntries(new URLSearchParams(calls[0]!.body as string))).toEqual({
+      appId: "app-42",
+      token: "app-tok",
+      provider: "hook",
+    });
+  });
+
+  it("--format json prints {httpToken, tokenExpiry}; --auth-url overrides the host", async () => {
+    URL_ONLY();
+    process.env.DITTOSH_SERVER_APP_TOKEN = "app-tok";
+    const { program, calls } = buildProgram(() => LOGIN_OK);
+    await run(program, [
+      "server",
+      "login",
+      "--provider",
+      "hook",
+      "--format",
+      "json",
+      "--auth-url",
+      "auth.example/",
+    ]);
+    expect(JSON.parse(stdout())).toEqual(LOGIN_OK.body);
+    expect(calls[0]!.url).toBe("https://auth.example/_ditto/auth/http_login");
+  });
+
+  it("--app-token <value> works with a ps/history warning", async () => {
+    URL_ONLY();
+    const { program } = buildProgram(() => LOGIN_OK);
+    await run(program, ["server", "login", "--provider", "hook", "--app-token", "argv-tok"]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(stderr()).toContain("visible in ps");
+  });
+
+  it("does not need an API key, and ignores one", async () => {
+    URL_ONLY();
+    process.env.DITTOSH_SERVER_API_KEY = "key";
+    process.env.DITTOSH_SERVER_TOKEN = "tok";
+    process.env.DITTOSH_SERVER_APP_TOKEN = "app-tok";
+    const { program, calls } = buildProgram(() => LOGIN_OK);
+    await run(program, ["server", "login", "--provider", "hook"]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(calls[0]!.url).toContain("/_ditto/auth/http_login");
+  });
+
+  it("usage errors (exit 2, nothing sent): no token, bad --format, bad --timeout, empty provider", async () => {
+    URL_ONLY();
+    for (const args of [
+      ["--provider", "hook"], // no app token, stdin not a TTY under vitest
+      ["--provider", "hook", "--app-token", "t", "--format", "table"],
+      ["--provider", "hook", "--app-token", "t", "--timeout", "0"],
+      ["--provider", " ", "--app-token", "t"],
+    ]) {
+      process.exitCode = undefined;
+      const { program, calls } = buildProgram(() => LOGIN_OK);
+      await run(program, ["server", "login", ...args]);
+      expect(process.exitCode, args.join(" ")).toBe(2);
+      expect(calls).toHaveLength(0);
+    }
+    expect(stdout()).toBe("");
+  });
+
+  it("--provider is required (exit 2)", async () => {
+    URL_ONLY();
+    const { program, calls } = buildProgram(() => LOGIN_OK);
+    await run(program, ["server", "login", "--app-token", "t"]);
+    expect(process.exitCode).toBe(2);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("config errors (exit 3): no URL, URL without an app ID, cleartext --auth-url", async () => {
+    for (const [url, extra] of [
+      [undefined, []],
+      ["https://mock.example", []],
+      ["https://mock.example/app", ["--auth-url", "http://auth.example"]],
+    ] as [string | undefined, string[]][]) {
+      process.exitCode = undefined;
+      if (url) process.env.DITTOSH_SERVER_URL = url;
+      else delete process.env.DITTOSH_SERVER_URL;
+      const { program, calls } = buildProgram(() => LOGIN_OK);
+      await run(program, ["server", "login", "--provider", "h", "--app-token", "t", ...extra]);
+      expect(process.exitCode, String(url)).toBe(3);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("server answers: 401 → exit 3, 500 not-a-webhook → exit 1 with the hint", async () => {
+    URL_ONLY();
+    process.env.DITTOSH_SERVER_APP_TOKEN = "app-tok";
+    let { program } = buildProgram(() => ({
+      status: 401,
+      body: { result: "failure", reason: "InvalidCredentials", description: "nope" },
+    }));
+    await run(program, ["server", "login", "--provider", "hook"]);
+    expect(process.exitCode).toBe(3);
+    expect(stdout()).toBe("");
+
+    process.exitCode = undefined;
+    ({ program } = buildProgram(() => ({
+      status: 500,
+      body: {
+        result: "failure",
+        reason: "Internal",
+        description: "Internal server error",
+        additionalDebugDescription: "The stored config isn't a TokenWebhook",
+      },
+    })));
+    await run(program, ["server", "login", "--provider", "__playgroundProvider"]);
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain("not an Auth Webhook provider");
+  });
+
+  it("a malformed 200 fails closed (exit 1), nothing on stdout", async () => {
+    URL_ONLY();
+    process.env.DITTOSH_SERVER_APP_TOKEN = "app-tok";
+    const { program } = buildProgram(() => ({ body: { httpToken: "t" } }));
+    await run(program, ["server", "login", "--provider", "hook"]);
+    expect(process.exitCode).toBe(1);
+    expect(stdout()).toBe("");
+    expect(stderr()).toContain("Invalid response from the Ditto auth service");
+  });
+});
+
+describe("server --token", () => {
+  const SELECT_OK = () => ({ body: { queryType: "select", items: [{ n: 1 }] } });
+
+  it("a token is sent as the bearer instead of an API key", async () => {
+    process.env.DITTOSH_SERVER_URL = "https://mock.example/app";
+    const headers: Record<string, string>[] = [];
+    const fetchImpl: FetchLike = async (_url, init) => {
+      headers.push(init.headers);
+      return {
+        status: 200,
+        statusText: "",
+        headers: { get: () => "application/json" },
+        text: async () => JSON.stringify(SELECT_OK().body),
+      };
+    };
+    const program = new Command();
+    program.exitOverride();
+    registerServerGroup(program.command("server"), { fetchImpl });
+    await run(program, ["server", "execute", "SELECT 1", "--token", "my-jwt-token"]);
+    expect(process.exitCode ?? 0).toBe(0);
+    expect(headers[0]!.Authorization).toBe("Bearer my-jwt-token");
+  });
+
+  it("API key + token → exit 2, nothing sent (execute and doctor)", async () => {
+    process.env.DITTOSH_SERVER_URL = "https://mock.example/app";
+    process.env.DITTOSH_SERVER_API_KEY = "key";
+    for (const args of [
+      ["server", "execute", "SELECT 1", "--token", "t"],
+      ["server", "doctor", "--token", "t"],
+    ]) {
+      process.exitCode = undefined;
+      const { program, calls } = buildProgram(SELECT_OK);
+      await run(program, args);
+      expect(process.exitCode, args[1]).toBe(2);
+      expect(calls).toHaveLength(0);
+    }
+    expect(stderr()).toContain("Both an API key (shell env) and a token (flag) are set");
+  });
+
+  it("an expired-token 401 says to log in again (exit 3)", async () => {
+    process.env.DITTOSH_SERVER_URL = "https://mock.example/app";
+    process.env.DITTOSH_SERVER_TOKEN = "opaque-token-value";
+    const { program } = buildProgram(() => ({ status: 401, body: { message: "Unauthorized" } }));
+    await run(program, ["server", "execute", "SELECT 1"]);
+    expect(process.exitCode).toBe(3);
+    expect(stderr()).toContain('run "dittosh server login" again');
+    expect(stderr()).not.toContain("opaque-token-value");
+  });
+
+  it("doctor reports the token source", async () => {
+    process.env.DITTOSH_SERVER_URL = "https://mock.example/app";
+    process.env.DITTOSH_SERVER_TOKEN = "opaque-token-value";
+    const { program } = buildProgram(SELECT_OK);
+    await run(program, ["server", "doctor"]);
+    expect(process.exitCode).toBe(0);
+    expect(stdout()).toContain("token set (shell env), expiry unknown (not a JWT)");
+    expect(stdout()).not.toContain("opaque-token-value");
   });
 });

@@ -25,6 +25,7 @@ import {
 interface ServerOnlyOpts {
   url?: string;
   apiKey?: string;
+  token?: string;
 }
 
 function requireProvider(raw: string | undefined): string {

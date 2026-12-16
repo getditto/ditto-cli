@@ -1,6 +1,7 @@
 import chalk from "chalk";
 import { Command, CommanderError } from "commander";
 import { sdkDebugLevel } from "../ditto/session.js";
+import { readDotEnv } from "../server/config.js";
 import { isDiagnosticCommand, recordLastError, startStderrTail } from "../support/last-error.js";
 import { makeRedactor, redactArgv, secretEnvValues } from "../support/redact.js";
 import { rewriteDefaultSubcommand } from "./default-command.js";
@@ -105,7 +106,10 @@ if (exitCode !== 0 && exitCode !== 2 && !isDiagnosticCommand(argv)) {
   // Secrets passed as flags (`dittosh server --api-key …`) are scrubbed from
   // the saved stderr and stack too, not just from the command line.
   const flags = redactArgv(argv);
-  const redact = makeRedactor({ secrets: [...secretEnvValues(), ...flags.secrets] });
+  // Credentials in a cwd .env (dittosh server reads it) are scrubbed too.
+  const redact = makeRedactor({
+    secrets: [...secretEnvValues(), ...secretEnvValues(readDotEnv()), ...flags.secrets],
+  });
   recordLastError({
     time: new Date().toISOString(),
     version: CLI_VERSION,

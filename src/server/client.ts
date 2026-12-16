@@ -1,5 +1,5 @@
 import { type FetchLike, HttpApiError, HttpCore } from "../http/core.js";
-import type { ApiVersion } from "./config.js";
+import { type ApiVersion, type CredentialKind, jwtExpiry, relativeTime } from "./config.js";
 
 /**
  * Minimal client for the Ditto Server (Big Peer) HTTP RPC API — the API the
@@ -21,7 +21,10 @@ export {
 
 export interface PortalClientOptions {
   baseUrl: string;
+  /** The Bearer credential (an API key, or a token when `credential` is "token"). */
   apiKey: string;
+  /** What `apiKey` holds (default "api-key"); a token gets the expired-token 401 hint. */
+  credential?: CredentialKind;
   fetchImpl?: FetchLike;
   /** Per-request timeout (default 30s, matching the portal's token exchange bound). */
   timeoutMs?: number;
@@ -99,8 +102,24 @@ export class PortalClient {
       service: "Ditto Server",
       fetchImpl: opts.fetchImpl,
       timeoutMs: opts.timeoutMs,
-      errorHint: PortalClient.errorHint,
+      errorHint: (status, code, method, path, body) =>
+        PortalClient.errorHint(status, code, method, path, body) ??
+        (opts.credential === "token" ? PortalClient.tokenHint(status, opts.apiKey) : undefined),
     });
+  }
+
+  /**
+   * A 401 while authenticating with a `server login` token: the usual cause is
+   * that it expired (they are short-lived; the auth webhook sets the expiry).
+   */
+  static tokenHint(status: number, token: string, now: Date = new Date()): string | undefined {
+    if (status !== 401) return undefined;
+    const exp = jwtExpiry(token);
+    const when =
+      exp && exp.getTime() <= now.getTime()
+        ? `the token expired ${relativeTime(exp, now)} (${exp.toISOString()})`
+        : "the token was rejected (expired, revoked, or for another app)";
+    return `${when}; run "dittosh server login" again`;
   }
 
   /**

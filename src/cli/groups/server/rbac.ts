@@ -24,6 +24,7 @@ import {
 interface ServerOnlyOpts {
   url?: string;
   apiKey?: string;
+  token?: string;
 }
 
 export interface RolesPage {

@@ -6,16 +6,18 @@ import {
   PortalTimeoutError,
 } from "../../../server/client.js";
 import {
-  type ConfigSource,
+  jwtExpiry,
+  relativeTime,
   resolveServerConfig,
   type ServerConfig,
   ServerConfigError,
+  SOURCE_LABELS,
 } from "../../../server/config.js";
 
 /**
  * `dittosh server doctor` — validate that the CLI has a working Ditto Server
  * configuration BEFORE a script depends on it: config resolvable, URL sane,
- * server reachable, API key accepted. Logic lives here (injectable) so unit
+ * server reachable, credential (API key or `server login` token) accepted. Logic lives here (injectable) so unit
  * tests need no network; the command only renders.
  */
 
@@ -28,7 +30,10 @@ export interface ServerDoctorCheck {
 export interface ServerDoctorOptions {
   url?: string;
   apiKey?: string;
+  token?: string;
   apiVersion?: string;
+  /** Injectable for tests (token expiry). */
+  now?: Date;
   /** Injectable for tests (no network). */
   fetchImpl?: FetchLike;
   /** Injectable for tests. */
@@ -37,11 +42,18 @@ export interface ServerDoctorOptions {
   cwd?: string;
 }
 
-const SOURCE_LABELS: Record<ConfigSource, string> = {
-  flag: "flag",
-  env: "shell env",
-  dotenv: "cwd .env",
-};
+/** "token set (shell env), expires … (in 54 min)"; never the value. */
+function describeCredential(config: ServerConfig, now: Date): string {
+  const source = SOURCE_LABELS[config.sources.credential];
+  if (config.credential === "api-key") return `api key set (${source})`;
+  const exp = jwtExpiry(config.bearer);
+  if (!exp) return `token set (${source}), expiry unknown (not a JWT)`;
+  const expired = exp.getTime() <= now.getTime();
+  return (
+    `token set (${source}), ${expired ? "EXPIRED" : "expires"} ${exp.toISOString()} ` +
+    `(${relativeTime(exp, now)})`
+  );
+}
 
 function skipped(label: string, why: string): ServerDoctorCheck {
   return { ok: false, label, detail: `skipped — ${why}` };
@@ -54,7 +66,7 @@ export async function collectServerDoctorChecks(
   let config: ServerConfig;
   try {
     config = resolveServerConfig(
-      { url: opts.url, apiKey: opts.apiKey, apiVersion: opts.apiVersion },
+      { url: opts.url, apiKey: opts.apiKey, token: opts.token, apiVersion: opts.apiVersion },
       opts.env,
       opts.cwd,
     );
@@ -69,15 +81,17 @@ export async function collectServerDoctorChecks(
     throw err;
   }
 
+  const now = opts.now ?? new Date();
   const checks: ServerDoctorCheck[] = [
     {
       ok: true,
       label: "config",
       detail:
         `url ${config.baseUrl} (${SOURCE_LABELS[config.sources.url]}) · ` +
-        `api key set (${SOURCE_LABELS[config.sources.apiKey]}) · api ${config.apiVersion}`,
+        `${describeCredential(config, now)} · api ${config.apiVersion}`,
     },
   ];
+  const what = config.credential === "api-key" ? "API key" : "token";
 
   // One probe answers both remaining checks. The statement must be valid DQL
   // (the Big Peer rejects "SELECT 1" — FROM is required) and cheap:
@@ -86,7 +100,8 @@ export async function collectServerDoctorChecks(
   // Anything the server ANSWERED (even 400) proves the key was evaluated.
   const client = new PortalClient({
     baseUrl: config.baseUrl,
-    apiKey: config.apiKey,
+    apiKey: config.bearer,
+    credential: config.credential,
     fetchImpl: opts.fetchImpl,
   });
   const PROBE = "SELECT * FROM system:collections LIMIT 1";
@@ -98,8 +113,8 @@ export async function collectServerDoctorChecks(
       ok: true,
       label: "auth",
       detail: dqlError
-        ? `API key accepted (probe returned a query note: ${dqlError})`
-        : `API key accepted — probe query ran (transactionId ${res.transactionId ?? "?"})`,
+        ? `${what} accepted (probe returned a query note: ${dqlError})`
+        : `${what} accepted — probe query ran (transactionId ${res.transactionId ?? "?"})`,
     });
   } catch (err) {
     if (err instanceof PortalConnectionError || err instanceof PortalTimeoutError) {
@@ -116,20 +131,24 @@ export async function collectServerDoctorChecks(
         checks.push({
           ok: false,
           label: "auth",
-          detail: `${err.message} — check the API key and its permissions (portal → app → Auth)`,
+          // A token 401 already carries the "server login again" hint.
+          detail:
+            config.credential === "api-key"
+              ? `${err.message} — check the API key and its permissions (portal → app → Auth)`
+              : err.message,
         });
       } else if (err.status === 400) {
         // A 400 means the request was authenticated and parsed — the key works.
         checks.push({
           ok: true,
           label: "auth",
-          detail: `API key accepted (server rejected the probe statement itself: ${err.message})`,
+          detail: `${what} accepted (server rejected the probe statement itself: ${err.message})`,
         });
       } else {
         checks.push({
           ok: false,
           label: "auth",
-          detail: `${err.message} — server error; the key itself was not evaluated`,
+          detail: `${err.message} — server error; the ${what} itself was not evaluated`,
         });
       }
     } else {

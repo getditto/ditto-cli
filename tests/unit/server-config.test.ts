@@ -111,9 +111,10 @@ describe("resolveServerConfig", () => {
     );
     expect(cfg).toEqual({
       baseUrl: "https://x.example/app",
-      apiKey: "key",
+      bearer: "key",
+      credential: "api-key",
       apiVersion: "v5",
-      sources: { url: "env", apiKey: "env" },
+      sources: { url: "env", credential: "env" },
     });
   });
 
@@ -121,8 +122,8 @@ describe("resolveServerConfig", () => {
     writeEnv("DITTOSH_SERVER_URL=dotenv.example/app\nDITTOSH_SERVER_API_KEY=dotenv-key");
     const cfg = resolveServerConfig({}, {}, dir);
     expect(cfg.baseUrl).toBe("https://dotenv.example/app");
-    expect(cfg.apiKey).toBe("dotenv-key");
-    expect(cfg.sources).toEqual({ url: "dotenv", apiKey: "dotenv" });
+    expect(cfg.bearer).toBe("dotenv-key");
+    expect(cfg.sources).toEqual({ url: "dotenv", credential: "dotenv" });
   });
 
   it("shell env wins over .env", () => {
@@ -133,7 +134,7 @@ describe("resolveServerConfig", () => {
       dir,
     );
     expect(cfg.baseUrl).toBe("https://shell.example/app");
-    expect(cfg.apiKey).toBe("shell-key");
+    expect(cfg.bearer).toBe("shell-key");
   });
 
   it("flags win over everything", () => {
@@ -145,9 +146,10 @@ describe("resolveServerConfig", () => {
     );
     expect(cfg).toEqual({
       baseUrl: "https://flag.example/app",
-      apiKey: "flag-key",
+      bearer: "flag-key",
+      credential: "api-key",
       apiVersion: "v4",
-      sources: { url: "flag", apiKey: "flag" },
+      sources: { url: "flag", credential: "flag" },
     });
   });
 
@@ -158,7 +160,7 @@ describe("resolveServerConfig", () => {
       dir,
     );
     expect(cfg.baseUrl).toBe("https://alias.example/app");
-    expect(cfg.apiKey).toBe("alias-key");
+    expect(cfg.bearer).toBe("alias-key");
   });
 
   it("primary names win over aliases", () => {
@@ -173,7 +175,7 @@ describe("resolveServerConfig", () => {
       dir,
     );
     expect(cfg.baseUrl).toBe("https://primary.example/app");
-    expect(cfg.apiKey).toBe("primary-key");
+    expect(cfg.bearer).toBe("primary-key");
   });
 
   it("ignores blank/whitespace values and falls through", () => {
@@ -184,7 +186,7 @@ describe("resolveServerConfig", () => {
       dir,
     );
     expect(cfg.baseUrl).toBe("https://dotenv.example/app");
-    expect(cfg.apiKey).toBe("dotenv-key-shell");
+    expect(cfg.bearer).toBe("dotenv-key-shell");
   });
 
   it("rejects a bad --api-version before any network use", () => {
@@ -280,7 +282,7 @@ describe("regression: .env BOM and per-key hints (round 3 agreed minors)", () =>
     );
     const cfg = resolveServerConfig({}, {}, dir);
     expect(cfg.baseUrl).toBe("https://bom.example/app");
-    expect(cfg.apiKey).toBe("bom-key");
+    expect(cfg.bearer).toBe("bom-key");
   });
 
   it("the .env hint names only the MISSING key", () => {

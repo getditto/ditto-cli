@@ -791,6 +791,23 @@ something is wrong. Instead of exporting variables you can put
 directory where you run \`dittosh\`, or pass \`--url\` and \`--api-key\`; exported
 variables win over \`.env\`, and flags win over both.
 
+**Log in as a user instead (optional).** An API key acts for the whole app. If
+your app authenticates users with an Auth Webhook, \`server login\` trades one
+user's app token for a short-lived HTTP token with that user's permissions.
+Use the token *instead of* the API key; with both set, \`dittosh\` stops with
+exit code 2 rather than guess:
+`),
+        shManual(`
+read -rs DITTOSH_SERVER_APP_TOKEN && export DITTOSH_SERVER_APP_TOKEN
+TOKEN=$(dittosh server login --provider your-webhook-provider)
+DITTOSH_SERVER_API_KEY= DITTOSH_SERVER_TOKEN=$TOKEN dittosh server doctor
+`),
+        text(`
+\`doctor\` then reports a token and when it expires. Once it has expired,
+requests fail with exit code 3 and say to run \`server login\` again. The token
+is never saved. Anonymous providers, such as the playground's
+\`__playgroundProvider\`, cannot log in this way.
+
 \`server execute\` takes the same statement, \`--param\`, \`--args\`, \`--file\`,
 stdin, \`--format\`, and \`--out\` options as \`dittosh dql\`, and its results look
 the same. Replace \`customers\` with a collection in your app:
@@ -837,7 +854,7 @@ it sends and examples:
 
 When you are done, remove the credentials from this terminal:
 `),
-        shManual("unset DITTOSH_SERVER_URL DITTOSH_SERVER_API_KEY"),
+        shManual("unset DITTOSH_SERVER_URL DITTOSH_SERVER_API_KEY DITTOSH_SERVER_APP_TOKEN TOKEN"),
       ],
     },
     {

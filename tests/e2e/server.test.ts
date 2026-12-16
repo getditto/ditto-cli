@@ -832,3 +832,179 @@ describe("e2e: dittosh server Phase A (revocations, attachment --wait, --not-bef
     }
   });
 });
+
+describe("e2e: dittosh server Phase B (login, --token)", () => {
+  const JWT_OK = "eyJhbGciOiJFUzI1NiJ9.eyJleHAiOjQxMDI0NDQ4MDB9.c2ln"; // exp 2100-01-01
+
+  function loginResponder(req: CapturedRequest, res: http.ServerResponse) {
+    if (req.url === "/_ditto/auth/http_login") {
+      const form = Object.fromEntries(new URLSearchParams(req.body));
+      if (form.token !== "good-app-token") {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            result: "failure",
+            reason: "InvalidCredentials",
+            description: "Request did not contain valid credentials",
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ httpToken: JWT_OK, tokenExpiry: "2100-01-01T00:00:00Z" }));
+      return;
+    }
+    if (req.authorization !== `Bearer ${JWT_OK}`) {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "Unauthorized" }));
+      return;
+    }
+    defaultResponder(req, res);
+  }
+
+  const urlOnly = () => ({
+    extend: false,
+    env: { DITTOSH_SERVER_URL: `http://127.0.0.1:${port}/app-id` },
+  });
+
+  it("login (stdin) → token on stdout → execute with --token", async () => {
+    responder = loginResponder;
+    try {
+      const login = await cli(["server", "login", "--provider", "hook", "--app-token", "-"], {
+        ...urlOnly(),
+        input: "good-app-token\n",
+      });
+      expect(login.exitCode).toBe(0);
+      expect(login.stdout).toBe(JWT_OK);
+      expect(login.stderr).toContain("Token expires 2100-01-01T00:00:00.000Z");
+      const req = requests.at(-1)!;
+      expect(req.url).toBe("/_ditto/auth/http_login");
+      expect(req.authorization).toBeUndefined();
+      expect(Object.fromEntries(new URLSearchParams(req.body))).toEqual({
+        appId: "app-id",
+        token: "good-app-token",
+        provider: "hook",
+      });
+
+      const exec = await cli(
+        ["server", "execute", "SELECT * FROM c", "--token", login.stdout],
+        urlOnly(),
+      );
+      expect(exec.exitCode).toBe(0);
+      expect(JSON.parse(exec.stdout)).toEqual([{ _id: "c1", name: "Ada" }]);
+      expect(requests.at(-1)!.authorization).toBe(`Bearer ${JWT_OK}`);
+    } finally {
+      responder = defaultResponder;
+    }
+  });
+
+  it("login --format json, app token from a cwd .env; doctor with DITTOSH_SERVER_TOKEN", async () => {
+    responder = loginResponder;
+    const cwd = tmpDataDir("dittosh-e2e-login-");
+    try {
+      fs.writeFileSync(path.join(cwd, ".env"), "DITTOSH_SERVER_APP_TOKEN=good-app-token\n");
+      const login = await cli(["server", "login", "--provider", "hook", "--format", "json"], {
+        ...urlOnly(),
+        cwd,
+      });
+      expect(login.exitCode).toBe(0);
+      expect(JSON.parse(login.stdout)).toEqual({
+        httpToken: JWT_OK,
+        tokenExpiry: "2100-01-01T00:00:00Z",
+      });
+
+      const doctor = await cli(["server", "doctor"], {
+        extend: false,
+        env: { ...urlOnly().env, DITTOSH_SERVER_TOKEN: JWT_OK },
+      });
+      expect(doctor.exitCode).toBe(0);
+      expect(doctor.stdout).toContain("token set (shell env), expires 2100-01-01T00:00:00.000Z");
+      expect(doctor.stdout).toContain("token accepted");
+      expect(doctor.stdout).not.toContain(JWT_OK);
+    } finally {
+      responder = defaultResponder;
+      rmrf(cwd);
+    }
+  });
+
+  it("a rejected app token → exit 3; no app token piped → exit 2; neither prints a token", async () => {
+    responder = loginResponder;
+    try {
+      const bad = await cli(["server", "login", "--provider", "hook", "--app-token", "-"], {
+        ...urlOnly(),
+        input: "wrong-app-token",
+      });
+      expect(bad.exitCode).toBe(3);
+      expect(bad.stdout).toBe("");
+      expect(bad.stderr).toContain("the auth webhook rejected the app token");
+      expect(bad.stderr).not.toContain("wrong-app-token");
+
+      const before = requests.length;
+      const none = await cli(["server", "login", "--provider", "hook"], {
+        ...urlOnly(),
+        input: "",
+      });
+      expect(none.exitCode).toBe(2);
+      expect(none.stderr).toContain("No app token");
+      expect(requests.length).toBe(before);
+    } finally {
+      responder = defaultResponder;
+    }
+  });
+
+  it("an expired/rejected token → exit 3 with the login-again hint", async () => {
+    responder = loginResponder;
+    try {
+      const r = await cli(["server", "execute", "SELECT * FROM c"], {
+        extend: false,
+        env: { ...urlOnly().env, DITTOSH_SERVER_TOKEN: "stale-token-value" },
+      });
+      expect(r.exitCode).toBe(3);
+      expect(r.stderr).toContain('run "dittosh server login" again');
+      expect(r.stderr).not.toContain("stale-token-value");
+    } finally {
+      responder = defaultResponder;
+    }
+  });
+
+  it("API key + token → exit 2, nothing sent", async () => {
+    const before = requests.length;
+    const r = await cli(["server", "execute", "SELECT 1"], {
+      env: { DITTOSH_SERVER_TOKEN: "some-token" },
+    });
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toContain("Both an API key (shell env) and a token (shell env) are set");
+    expect(requests.length).toBe(before);
+  });
+
+  it("last-error.json keeps no app token or HTTP token", async () => {
+    responder = loginResponder;
+    const configDir = tmpDataDir("dittosh-e2e-config-");
+    try {
+      const login = await cli(
+        ["server", "login", "--provider", "hook", "--app-token", "wrong-app-token-1"],
+        { extend: false, env: { ...urlOnly().env, DITTOSH_CONFIG_DIR: configDir } },
+      );
+      expect(login.exitCode).toBe(3);
+      let saved = fs.readFileSync(path.join(configDir, "last-error.json"), "utf8");
+      expect(saved).toContain("--app-token");
+      expect(saved).not.toContain("wrong-app-token-1");
+
+      const exec = await cli(["server", "execute", "SELECT 1", "--token", "stale-token-value-2"], {
+        extend: false,
+        env: {
+          ...urlOnly().env,
+          DITTOSH_CONFIG_DIR: configDir,
+          DITTOSH_SERVER_APP_TOKEN: "env-app-token-3",
+        },
+      });
+      expect(exec.exitCode).toBe(3);
+      saved = fs.readFileSync(path.join(configDir, "last-error.json"), "utf8");
+      expect(saved).toContain("--token");
+      expect(saved).not.toMatch(/stale-token-value-2|env-app-token-3/);
+    } finally {
+      responder = defaultResponder;
+      rmrf(configDir);
+    }
+  });
+});

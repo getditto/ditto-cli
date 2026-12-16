@@ -203,9 +203,16 @@ Results render exactly like `dittosh dql` (table on TTY, JSON when piped, `-o`/`
 
 **Configuration** is resolved in this order (first hit wins):
 
-1. **Flags:** `--url <url>` / `--api-key <key>`
-2. **Shell env:** `DITTOSH_SERVER_URL` / `DITTOSH_SERVER_API_KEY` (aliases from the Ditto docs also work: `DITTO_CLOUD_URL` / `DITTO_API_KEY`)
+1. **Flags:** `--url <url>` / `--api-key <key>` (or `--token <token>`)
+2. **Shell env:** `DITTOSH_SERVER_URL` / `DITTOSH_SERVER_API_KEY` (or `DITTOSH_SERVER_TOKEN`; aliases from the Ditto docs also work: `DITTO_CLOUD_URL` / `DITTO_API_KEY`)
 3. **A `.env` file in the current directory** (never overrides the real environment)
+
+**API key or token.** Instead of an API key, you can authenticate as an identity from your app's Auth Webhook: `dittosh server login --provider <name>` sends your app's own auth token (from `--app-token -` on stdin, `DITTOSH_SERVER_APP_TOKEN`, or a hidden prompt) to `POST /_ditto/auth/http_login` and prints the HTTP token it gets back (`--format json` adds `tokenExpiry`). Use it as `DITTOSH_SERVER_TOKEN` or `--token`; it is never saved. Set an API key *or* a token, not both (exit 2). When the token expires, requests fail with 401 and a hint to log in again; `server doctor` shows the token's expiry. Anonymous providers (such as `__playgroundProvider`) cannot log in this way.
+
+```bash
+export DITTOSH_SERVER_TOKEN=$(dittosh server login --provider my-webhook --app-token - < app-token.txt)
+dittosh server execute "SELECT * FROM orders LIMIT 5"
+```
 
 Find the URL in the portal → your app → "Connecting via HTTP" → **Cloud URL Endpoint** (looks like `xxxx.cloud.dittolive.app/<app-id>`). Create API keys in the portal → your app → **Auth → New API key**. Prefer env/`.env` over `--api-key` — argv is visible in `ps` and shell history. The URL must be `https://` (cleartext `http://` is rejected for non-local hosts; loopback is exempt for local testing).
 
@@ -218,7 +225,8 @@ Find the URL in the portal → your app → "Connecting via HTTP" → **Cloud UR
 | `server users list/set-roles/delete` | `/api/v4/auth/users` — app users and their role sets (portal-internal API) |
 | `server webhook-secrets list/create/rotate/delete` | `/api/v4/auth/webhook/secret` — auth-webhook HMAC secrets; `--not-before` on `create`/`rotate`. Rotate is `PATCH` and delete takes a flat body, as the portal sends them (the server rejects the documented `POST …/rotate` and nested delete body) |
 | `server revocations create/list` | `/api/v4/auth/revocations` — revoke peer certificates by a DQL filter over `userID`/`identityServiceMetadata`. **Permanent** (no delete endpoint); `create` always confirms (`-y` to skip). Make your auth webhook reject the identity first, or the peer just re-authenticates. `list` takes `--filter-contains`, `--limit`, `--cursor` |
-| `server doctor` | config → connection → auth probe; exit 3 on any failure |
+| `server login --provider <name>` | `POST {auth-url}/_ditto/auth/http_login` — exchange your app's auth token for an HTTP token (JWT); prints the token (`--format json`: with `tokenExpiry`); `--auth-url` (default: the server URL's origin); never saved |
+| `server doctor` | config → connection → auth probe (shows whether an API key or a token is used, and the token's expiry); exit 3 on any failure |
 
 The legacy pre-DQL store API (`find`/`findbyid`/`count`/`write`) is deliberately not supported — `server execute` covers it with full DQL. Every command's `--help` documents its request body and examples (the RBAC endpoints aren't publicly documented — the help text is the reference). Batch mode: auth/connection failures stop the batch with exit 3 even under `--continue-on-error`; a timeout does *not* mean the statement failed — a mutation may still commit server-side.
 

@@ -70,6 +70,8 @@ export class HttpTimeoutError extends Error {
  *   the HTTP status there, so a numeric code is not reported)
  * - `{code, message?}` (RBAC contract)
  * - `{error: "<text>", message?}` (Operator API)
+ * - `{result: "failure", reason, description, additionalDebugDescription?}`
+ *   (auth endpoints such as `/_ditto/auth/http_login`; `reason` is the code)
  * Anything else falls back to the raw body text, unless a code was found.
  */
 export function parseErrorBody(data: unknown, text: string): { code?: string; message: string } {
@@ -79,6 +81,15 @@ export function parseErrorBody(data: unknown, text: string): { code?: string; me
       ? (obj.error as Record<string, unknown>)
       : undefined;
   const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  if (obj.result === "failure" && (str(obj.description) || str(obj.reason))) {
+    const debug = str(obj.additionalDebugDescription);
+    const description = str(obj.description);
+    const reason = str(obj.reason);
+    return {
+      ...(reason ? { code: reason } : {}),
+      message: [description, debug].filter(Boolean).join(": "),
+    };
+  }
   const code = str(obj.code) ?? str(nested?.code);
   const message =
     str(obj.message) ??
@@ -99,8 +110,10 @@ export type ErrorHint = (
 
 export interface HttpCoreOptions {
   baseUrl: string;
-  /** Bearer token sent as `Authorization: Bearer …` (API key, JWT, operator token). */
+  /** Bearer token sent as `Authorization: Bearer …` (API key, JWT, operator token). Empty: no header. */
   bearer: string;
+  /** Other secrets this client sends (e.g. a login token in a form body), redacted from messages too. */
+  secrets?: string[];
   /** Human name of the service for messages ("Ditto Server", "the Ditto Operator"). */
   service: string;
   fetchImpl?: FetchLike;
@@ -113,6 +126,8 @@ export interface HttpCoreOptions {
 export interface RequestOptions {
   body?: unknown;
   form?: FormData;
+  /** An `application/x-www-form-urlencoded` body. */
+  urlEncoded?: Record<string, string>;
   query?: Record<string, string | number | undefined>;
   headers?: Record<string, string>;
   /** Per-call timeout override (DQL statements legitimately run long). */
@@ -125,6 +140,7 @@ export class HttpCore {
   readonly baseUrl: string;
   readonly service: string;
   private readonly bearer: string;
+  private readonly secrets: string[];
   private readonly fetchImpl: FetchLike;
   readonly timeoutMs: number;
   private readonly errorHint?: ErrorHint;
@@ -132,16 +148,20 @@ export class HttpCore {
   constructor(opts: HttpCoreOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
     this.bearer = opts.bearer;
+    this.secrets = [opts.bearer, ...(opts.secrets ?? [])]
+      .filter((v) => v.length >= 8)
+      .sort((a, b) => b.length - a.length);
     this.service = opts.service;
     this.fetchImpl = opts.fetchImpl ?? (fetch as unknown as FetchLike);
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.errorHint = opts.errorHint;
   }
 
-  /** Redact the credential if it ever leaks into a server/transport message (long values only — short ones mangle English words). */
+  /** Redact the credentials if they ever leak into a server/transport message (long values only — short ones mangle English words). */
   redact(message: string): string {
-    if (this.bearer.length < 8) return message;
-    return message.split(this.bearer).join("***");
+    let out = message;
+    for (const secret of this.secrets) out = out.split(secret).join("***");
+    return out;
   }
 
   /** Best-effort reason from a fetch failure: undici puts it in `cause` ("fetch failed" alone is useless); ECONNREFUSED on multi-address hosts yields an AggregateError with an empty message — dig one level. */
@@ -217,11 +237,14 @@ export class HttpCore {
   ): Promise<{ res: Awaited<ReturnType<FetchLike>>; timeoutMs: number }> {
     const headers: Record<string, string> = {
       ...opts.headers,
-      Authorization: `Bearer ${this.bearer}`,
+      ...(this.bearer ? { Authorization: `Bearer ${this.bearer}` } : {}),
     };
     let body: string | FormData | undefined;
     if (opts.form) {
       body = opts.form; // fetch sets the multipart boundary itself
+    } else if (opts.urlEncoded) {
+      headers["Content-Type"] = "application/x-www-form-urlencoded";
+      body = new URLSearchParams(opts.urlEncoded).toString();
     } else if (opts.body !== undefined) {
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(opts.body);

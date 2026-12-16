@@ -18,6 +18,7 @@ import { addServerOpts, connect, type ServerDeps, stripEq, withServerErrors } fr
 interface AttachmentOpts {
   url?: string;
   apiKey?: string;
+  token?: string;
   apiVersion?: string;
 }
 

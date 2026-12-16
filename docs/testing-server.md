@@ -2,7 +2,8 @@
 
 Checklist for the `server` group: DQL over HTTP against Ditto Server
 (execute / remote-execute), attachments, RBAC (roles/users), webhook secrets,
-and the config resolution contract (flags > shell env > cwd `.env`).
+revocations, JWT login (`server login`, `--token`), and the config resolution
+contract (flags > shell env > cwd `.env`).
 
 The legacy pre-DQL store API (find/findbyid/count/write) is deliberately not
 supported — `server execute` covers it all with full DQL.
@@ -358,3 +359,64 @@ Older self-managed Big Peers (1.59) have no route: an empty 404, reported as
   dittosh server revocations list --filter-contains "$ID"
   ```
   Expect: `{"_id": "<uuidv7>", "transactionId": n}`, then one row with that filter.
+
+## 10. JWT login (`server login`) and `--token`
+
+`POST {auth-url}/_ditto/auth/http_login` (form-encoded `appId`, `token`,
+`provider`) exchanges your app's own auth token for an HTTP token. Only **Auth
+Webhook** providers can log in: the playground's anonymous
+`__playgroundProvider` answers `500 … The stored config isn't a TokenWebhook`
+(SaaS and self-managed 1.59 alike). The app ID comes from the server URL; the
+auth URL defaults to its origin (`--auth-url` overrides). Nothing is saved.
+
+- [ ] **Anonymous provider → exit 1 with a hint**
+  ```bash
+  echo anything | dittosh server login --provider __playgroundProvider --app-token -; echo "exit: $?"
+  ```
+  Expect: `HTTP 500 from the Ditto auth service (Internal): Internal server
+  error: The stored config isn't a TokenWebhook — provider "__playgroundProvider"
+  is not an Auth Webhook provider …`, exit 1, nothing on stdout.
+
+- [ ] **Unknown provider → exit 3**: `--provider nosuch` gives
+  `(InvalidCredentials) … Auth provider 'nosuch' not found …` on SaaS (401).
+  (Self-managed 1.59 answers the same text as a 500, exit 1.)
+
+- [ ] **No app token, piped → exit 2, nothing sent**
+  ```bash
+  dittosh server login --provider my-webhook < /dev/null; echo "exit: $?"
+  ```
+
+- [ ] **Happy path** (needs an Auth Webhook provider on the app; see
+      `plans/SDKS-4855-full-http-api.md` Phase B for the local test webhook)
+  ```bash
+  export DITTOSH_SERVER_APP_TOKEN=…        # whatever your webhook accepts
+  dittosh server login --provider my-webhook --format json   # {httpToken, tokenExpiry}
+  TOKEN=$(dittosh server login --provider my-webhook)
+  (unset DITTOSH_SERVER_API_KEY; cd "$(mktemp -d)" &&
+    DITTOSH_SERVER_TOKEN=$TOKEN dittosh server doctor &&
+    DITTOSH_SERVER_TOKEN=$TOKEN dittosh server execute "SELECT * FROM customers LIMIT 1")
+  ```
+  Expect: doctor shows `token set (shell env), expires <ISO> (in …)` and
+  `token accepted`; execute returns rows with the webhook identity's
+  permissions. The `cd` avoids a `.env` that holds an API key.
+
+- [ ] **API key + token → exit 2**
+  ```bash
+  DITTOSH_SERVER_TOKEN=x dittosh server execute "SELECT 1"; echo "exit: $?"   # with an API key configured
+  ```
+  Expect: `Both an API key (…) and a token (shell env) are set — use one …`.
+
+- [ ] **Expired or bad token → exit 3 with the hint**
+  ```bash
+  (unset DITTOSH_SERVER_API_KEY; cd "$(mktemp -d)" &&
+    DITTOSH_SERVER_TOKEN=garbage dittosh server execute "SELECT 1"; echo "exit: $?")
+  ```
+  Expect: `HTTP 401 … — the token was rejected (expired, revoked, or for another
+  app); run "dittosh server login" again` (a JWT past its `exp` says `the token
+  expired … ago`).
+
+- [ ] **Secrets stay out of diagnostics**: after a failing `server login
+  --app-token <value>` or `server execute --token <value>`,
+  `<config dir>/last-error.json` shows `[redacted]` for the value, and
+  `dittosh doctor --report` lists `DITTOSH_SERVER_TOKEN` /
+  `DITTOSH_SERVER_APP_TOKEN` as `set (value hidden)`.

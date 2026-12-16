@@ -17,6 +17,8 @@ const SERVER_ENV_VARS = [
   "DITTOSH_SERVER_API_KEY",
   "DITTO_CLOUD_URL",
   "DITTO_API_KEY",
+  "DITTOSH_SERVER_TOKEN",
+  "DITTOSH_SERVER_APP_TOKEN",
 ];
 
 let outSpy: ReturnType<typeof vi.spyOn>;

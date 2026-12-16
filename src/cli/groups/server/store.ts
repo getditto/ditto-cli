@@ -33,6 +33,7 @@ import {
 interface ExecOpts {
   url?: string;
   apiKey?: string;
+  token?: string;
   apiVersion?: string;
   txnId?: string;
   format?: string;

@@ -22,6 +22,7 @@ import {
 interface ServerOnlyOpts {
   url?: string;
   apiKey?: string;
+  token?: string;
 }
 
 /** The server's documented limit for both fields. */

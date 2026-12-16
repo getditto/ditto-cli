@@ -10,6 +10,7 @@ import {
 } from "../../../server/client.js";
 import {
   ApiVersionError,
+  CredentialConflictError,
   resolveServerConfig,
   type ServerConfig,
   ServerConfigError,
@@ -23,6 +24,7 @@ import {
 export interface ServerOpts {
   url?: string;
   apiKey?: string;
+  token?: string;
 }
 
 /**
@@ -39,7 +41,11 @@ export const stripEq = (v?: string) => v?.replace(/^=/, "");
 export function addServerOpts<T extends Command>(cmd: T): T {
   return cmd
     .option("--url <url>", "Ditto Server URL (env: DITTOSH_SERVER_URL, or .env)")
-    .option("--api-key <key>", "HTTP API key (env: DITTOSH_SERVER_API_KEY, or .env)");
+    .option("--api-key <key>", "HTTP API key (env: DITTOSH_SERVER_API_KEY, or .env)")
+    .option(
+      "--token <token>",
+      'token from "dittosh server login", instead of an API key (env: DITTOSH_SERVER_TOKEN, or .env)',
+    );
 }
 
 export interface ServerConnection {
@@ -58,22 +64,28 @@ export function connect(
   deps: ServerDeps = {},
 ): ServerConnection | null {
   try {
-    // No stripEq here: --url/--api-key/--api-version are long-only options.
+    // No stripEq here: --url/--api-key/--token/--api-version are long-only options.
     const config = resolveServerConfig({
       url: opts.url,
       apiKey: opts.apiKey,
+      token: opts.token,
       apiVersion: opts.apiVersion,
     });
     return {
       client: new PortalClient({
         baseUrl: config.baseUrl,
-        apiKey: config.apiKey,
+        apiKey: config.bearer,
+        credential: config.credential,
         fetchImpl: deps.fetchImpl,
       }),
       config,
     };
   } catch (err) {
-    if (err instanceof ServerConfigError || err instanceof ApiVersionError) {
+    if (
+      err instanceof ServerConfigError ||
+      err instanceof ApiVersionError ||
+      err instanceof CredentialConflictError
+    ) {
       console.error(chalk.red(err.message));
       process.exitCode = err.exitCode;
       return null;

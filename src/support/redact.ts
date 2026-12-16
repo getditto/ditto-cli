@@ -47,9 +47,12 @@ export const SECRET_ENV = [
 /** Names that look like credentials (e.g. a future DITTOSH_*_TOKEN), hidden too. */
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|LICENSE|CREDENTIAL|API_?KEY|PRIVATE_?KEY|AUTH/i;
 
+/** URLs are not credentials even when the name matches (`--auth-url`); userinfo in them is rejected upstream. */
+const URL_NAME = /(^|[_-])URL$/i;
+
 /** True for an env var whose value must never appear in a report. */
 export function isSecretEnv(name: string): boolean {
-  return SECRET_ENV.includes(name) || SECRET_NAME.test(name);
+  return SECRET_ENV.includes(name) || (SECRET_NAME.test(name) && !URL_NAME.test(name));
 }
 
 /** Values of every credential-like env var, for the redactor to scrub anywhere. */
@@ -70,7 +73,7 @@ export function redactArgv(argv: string[]): { argv: string[]; secrets: string[] 
   const secrets: string[] = [];
   for (let i = 0; i < out.length; i++) {
     const m = /^(--?[A-Za-z][\w-]*)(?:=(.*))?$/s.exec(out[i] as string);
-    if (!m?.[1] || !SECRET_NAME.test(m[1].replace(/-/g, "_"))) continue;
+    if (!m?.[1] || !isSecretEnv(m[1].replace(/^-+/, "").replace(/-/g, "_"))) continue;
     if (m[2] !== undefined) {
       secrets.push(m[2]);
       out[i] = `${m[1]}=[redacted]`;
