@@ -58,3 +58,26 @@ export function secretEnvValues(env: NodeJS.ProcessEnv = process.env): string[] 
     .filter(([k, v]) => v && isSecretEnv(k))
     .map(([, v]) => v as string);
 }
+
+/**
+ * Hide the values of credential flags in a command line (`--api-key <key>`,
+ * `--api-key=<key>`, any flag whose name looks like a credential). Replaces by
+ * position, so keys shorter than the redactor's 8-character floor are hidden
+ * too. `secrets` lists the hidden values, to scrub them from other text.
+ */
+export function redactArgv(argv: string[]): { argv: string[]; secrets: string[] } {
+  const out = [...argv];
+  const secrets: string[] = [];
+  for (let i = 0; i < out.length; i++) {
+    const m = /^(--?[A-Za-z][\w-]*)(?:=(.*))?$/s.exec(out[i] as string);
+    if (!m?.[1] || !SECRET_NAME.test(m[1].replace(/-/g, "_"))) continue;
+    if (m[2] !== undefined) {
+      secrets.push(m[2]);
+      out[i] = `${m[1]}=[redacted]`;
+    } else if (i + 1 < out.length) {
+      secrets.push(out[i + 1] as string);
+      out[++i] = "[redacted]";
+    }
+  }
+  return { argv: out, secrets };
+}

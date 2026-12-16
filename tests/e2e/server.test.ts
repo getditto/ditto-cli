@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -256,6 +257,30 @@ describe("e2e: dittosh server config resolution", () => {
     );
     expect(r.exitCode).toBe(3);
     expect(r.stderr).toContain("Invalid server URL");
+  });
+
+  it("a failed call never saves --api-key to last-error.json (doctor --report input)", async () => {
+    const cfg = tmpDataDir("dittosh-e2e-cfg-");
+    try {
+      const r = await cli(
+        [
+          "server",
+          "execute",
+          "BROKEN statement",
+          "--url",
+          `http://127.0.0.1:${port}/flag-app`,
+          "--api-key",
+          "flag-secret-key-123",
+        ],
+        { extend: false, env: { DITTOSH_CONFIG_DIR: cfg } },
+      );
+      expect(r.exitCode).toBe(1);
+      const saved = fs.readFileSync(path.join(cfg, "last-error.json"), "utf8");
+      expect(saved).toContain("[redacted]");
+      expect(saved).not.toContain("flag-secret-key-123");
+    } finally {
+      rmrf(cfg);
+    }
   });
 });
 

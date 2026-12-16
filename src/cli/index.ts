@@ -2,7 +2,7 @@ import chalk from "chalk";
 import { Command, CommanderError } from "commander";
 import { sdkDebugLevel } from "../ditto/session.js";
 import { isDiagnosticCommand, recordLastError, startStderrTail } from "../support/last-error.js";
-import { makeRedactor, secretEnvValues } from "../support/redact.js";
+import { makeRedactor, redactArgv, secretEnvValues } from "../support/redact.js";
 import { rewriteDefaultSubcommand } from "./default-command.js";
 import { configureDoctorCommand } from "./groups/doctor.js";
 import { openSession, registerDqlGroup } from "./groups/dql/index.js";
@@ -102,11 +102,14 @@ try {
 const argv = process.argv.slice(2);
 const exitCode = Number(process.exitCode ?? 0);
 if (exitCode !== 0 && exitCode !== 2 && !isDiagnosticCommand(argv)) {
-  const redact = makeRedactor({ secrets: secretEnvValues() });
+  // Secrets passed as flags (`dittosh server --api-key …`) are scrubbed from
+  // the saved stderr and stack too, not just from the command line.
+  const flags = redactArgv(argv);
+  const redact = makeRedactor({ secrets: [...secretEnvValues(), ...flags.secrets] });
   recordLastError({
     time: new Date().toISOString(),
     version: CLI_VERSION,
-    command: argv.map(redact),
+    command: flags.argv.map(redact),
     exitCode,
     stderr: stderrTail.lines().map(redact),
     ...(errorStack ? { stack: redact(errorStack) } : {}),
