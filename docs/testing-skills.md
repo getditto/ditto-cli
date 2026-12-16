@@ -1,8 +1,8 @@
 # Manual testing — `dittosh skills` (installing agent files)
 
-Checklist for the `dittosh skills` command group: `add`, `list`, and
-`update`. These commands fetch the DQL skill from the private
-`getditto/agent-skills` repo on GitHub and write it into AI coding agents'
+Checklist for the `dittosh skills` command group: `add`, `list`,
+`update`, and `versions`. These commands fetch skills from the private
+`getditto/agent-skills` repo on GitHub and write them into AI coding agents'
 config dirs.
 
 Every command is copy-pasteable. Run top to bottom; check off what passes.
@@ -22,7 +22,8 @@ Prereqs:
   ```
 
 Known agents (for `--agent`): `claude`, `opencode`, `codex`, `gemini`,
-`cursor`, `copilot`, `windsurf`. Global installs go under the agent's home
+`antigravity`, `cursor`, `copilot`, `windsurf`. The `npx skills` ids work too as
+aliases: `claude-code`, `gemini-cli`, `antigravity-cli`, `github-copilot`. Global installs go under the agent's home
 dir (`~/.claude/skills`, `~/.agents/skills`, …); `cursor`/`copilot`/
 `windsurf` are project-only. Every install drops a `.dql-skill.json` marker
 next to the skill files — that's what `list`/`update` read.
@@ -34,8 +35,8 @@ next to the skill files — that's what `list`/`update` read.
   dittosh skills add --project /tmp/mt-skills --agent claude,opencode
   ```
   Expect (piped → JSON): one row per agent with `status: "installed"`,
-  `ref: "main"`, and `where` pointing at `/tmp/mt-skills/.claude/skills/dql`
-  and `/tmp/mt-skills/.agents/skills/dql`. Progress
+  `ref: "v0.7.0"` (the latest agent-skills release), and `where` pointing at `/tmp/mt-skills/.claude/skills/write-dql`
+  and `/tmp/mt-skills/.agents/skills/write-dql`. Progress
   (`Resolving…`/`Fetching…`) on **stderr**. Exit 0.
 
 - [ ] **Files actually landed**
@@ -50,7 +51,7 @@ next to the skill files — that's what `list`/`update` read.
   dittosh skills add --project /tmp/mt-skills --agent claude
   ```
   Expect: `status: "skipped"`, detail
-  `already installed (main) — pass --force to overwrite`. Exit 0.
+  `already installed (v0.7.0) — pass --force to overwrite`. Exit 0.
 
 - [ ] **`--force` overwrites**
   ```bash
@@ -86,8 +87,8 @@ next to the skill files — that's what `list`/`update` read.
   ```bash
   dittosh skills list --project /tmp/mt-skills
   ```
-  Expect (piped → JSON): rows for claude + opencode with `skill: "dql"`,
-  `ref: "main"`, an ISO `installed` timestamp, `channel: "project"`, and the
+  Expect (piped → JSON): rows for claude + opencode with `skill: "write-dql"`,
+  `ref: "v0.7.0"`, an ISO `installed` timestamp, `channel: "project"`, and the
   install paths.
 
 - [ ] **Empty project reports nothing without breaking JSON**
@@ -112,7 +113,7 @@ next to the skill files — that's what `list`/`update` read.
   ```bash
   dittosh skills update --project /tmp/mt-skills
   ```
-  Expect: `all dql installs already on main`. No re-download (no
+  Expect: `all installed skills are already on v0.7.0`. No re-download (no
   `Fetching…` line). Exit 0.
 
 - [ ] **Nothing installed → nothing to update**
@@ -124,22 +125,147 @@ next to the skill files — that's what `list`/`update` read.
 
 - [ ] **Stale install gets refreshed** (optional — simulate by editing a
   marker): change `"ref"` in
-  `/tmp/mt-skills/.claude/skills/dql/.dql-skill.json` to `"old-ref"`, then:
+  `/tmp/mt-skills/.claude/skills/write-dql/.dql-skill.json` to `"old-ref"`, then:
   ```bash
   dittosh skills update --project /tmp/mt-skills
   ```
   Expect: the claude row shows `status: "updated"` with detail
-  `old-ref → main`; opencode (still current) is untouched.
+  `old-ref → v0.7.0`; opencode (still current) is untouched.
 
-## 4. Global install (optional — writes real agent config dirs)
+## 4. Multi-skill, versions & pinning (new)
+
+- [ ] **Install a named skill positionally**
+  ```bash
+  dittosh skills add swift-sdk --project /tmp/mt-skills --agent claude
+  ```
+  Expect: row `skill: "swift-sdk"`, files at
+  `/tmp/mt-skills/.claude/skills/swift-sdk/`. Exit 0.
+
+- [ ] **Install the Flutter, Rust, and .NET skills (agent-skills v0.7.0+)**
+  ```bash
+  dittosh skills add flutter-sdk --project /tmp/mt-skills --agent claude
+  dittosh skills add rust-sdk --project /tmp/mt-skills --agent claude
+  dittosh skills add csharp-sdk --project /tmp/mt-skills --agent claude
+  ```
+  Expect: each installs from the latest release (`ref: "v0.7.0"`) with no
+  `checking main…` note. `flutter-sdk` also installs `native-app-config`
+  (`companion of flutter-sdk`, or `present` if already there). Files present:
+  - `flutter-sdk/`: `SKILL.md`, `best-practices.md`, `references/setup.md`,
+    `references/widget-integration.md`, `references/sdk-5.3.md`,
+    `examples/minimal-app.md`
+  - `rust-sdk/`: `SKILL.md`, `best-practices.md`, `references/setup.md`,
+    `examples/minimal-app.md`
+  - `csharp-sdk/`: `SKILL.md`, `best-practices.md`, `references/setup.md`,
+    `examples/minimal-app.md`, and C# app templates under `assets/` (for
+    example `assets/templates/console/Program.cs`)
+
+- [ ] **A skill missing from the pinned release does not fall back to `main`**
+  ```bash
+  dittosh skills add flutter-sdk --ref v0.6.1 --project /tmp/mt-skills --agent claude --force
+  ```
+  Expect: exit 2, stderr `unknown skill 'flutter-sdk'`, and no `checking main…`
+  note. (Without `--ref`, a skill that is on `main` but not yet in the latest
+  release is installed from `main` with `Using main for <skill>`.)
+
+- [ ] **Update from v0.6.1 to v0.7.0 removes deleted files**
+  ```bash
+  dittosh skills add write-dql --ref v0.6.1 --project /tmp/mt-skills --agent claude --force
+  dittosh skills update --all --project /tmp/mt-skills
+  ```
+  Expect: `write-dql` row `updated` with detail `v0.6.1 → v0.7.0`.
+  `write-dql/references/select.md` (removed in v0.7.0) is gone, and
+  `write-dql/references/sdk-5.3.md` is present.
+
+- [ ] **Install everything**
+  ```bash
+  dittosh skills add --all --project /tmp/mt-skills --agent claude
+  ```
+  Expect: 16 rows on v0.7.0, one per upstream skill (write-dql, swift-sdk,
+  kotlin-sdk, flutter-sdk, rust-sdk, csharp-sdk, …), all `installed`. One fetch (stderr shows a single `Fetching…`).
+
+- [ ] **Companion skills install together (agent-skills v0.6.0+)**
+  ```bash
+  rm -rf /tmp/mt-skills/.claude/skills
+  dittosh skills add js-node --project /tmp/mt-skills --agent claude
+  ```
+  Expect: stderr note `js-node links to companion skills js-expo,
+  js-react-native, js-sdk, js-web, native-app-config — installing them too
+  (--no-deps to skip)`.
+  Six `installed` rows; companions have detail `companion of js-node`. Then
+  `dittosh skills add swift-sdk --project /tmp/mt-skills --agent claude` shows
+  `native-app-config` as `present`, exit 0.
+
+- [ ] **`--no-deps` installs only the named skill**
+  ```bash
+  rm -rf /tmp/mt-skills/.claude/skills
+  dittosh skills add js-expo --no-deps --project /tmp/mt-skills --agent claude
+  ```
+  Expect: one row; only `.claude/skills/js-expo/` exists, and its
+  `.dql-skill.json` has `"deps": false`. A later
+  `dittosh skills update js-expo --project /tmp/mt-skills --ref <older-or-newer tag>`
+  updates only js-expo and adds no companions.
+
+- [ ] **No companions for Copilot/Windsurf**
+  ```bash
+  mkdir -p /tmp/mt-skills/.github
+  dittosh skills add js-web --project /tmp/mt-skills --agent copilot,claude
+  ```
+  Expect: claude gets all six JS skills; copilot gets only
+  `.github/instructions/js-web.instructions.md`.
+
+- [ ] **Unknown skill lists what's available**
+  ```bash
+  dittosh skills add nope --project /tmp/mt-skills --agent claude
+  ```
+  Expect: exit 2, stderr `unknown skill 'nope' — available: …`, empty stdout.
+
+- [ ] **Old name still works (alias)**
+  ```bash
+  dittosh skills add dql --project /tmp/mt-skills --agent claude --force
+  ```
+  Expect: stderr note `skill 'dql' is now 'write-dql' upstream`, files land
+  under `skills/write-dql/`.
+
+- [ ] **List published releases**
+  ```bash
+  dittosh skills versions
+  ```
+  Expect: table of tags, newest first marked `latest`, with a
+  `slim_asset` column (`yes` once the Release workflow has run). Before any
+  release exists: `installs track the main branch`.
+
+- [ ] **Pin a version, then move off it**
+  ```bash
+  dittosh skills add write-dql --ref v0.1.0 --project /tmp/mt-skills --agent claude --force
+  dittosh skills list --project /tmp/mt-skills   # ref column shows v0.1.0
+  dittosh skills update --project /tmp/mt-skills # → latest, detail shows v0.1.0 → <latest>
+  ```
+
+- [ ] **Antigravity: project-local install**
+  ```bash
+  dittosh skills add swift-sdk --project /tmp/mt-skills --agent antigravity
+  ```
+  Expect: `where` is `/tmp/mt-skills/.agents/skills/swift-sdk` (shared with the
+  opencode convention); row `agent: "antigravity"`, `status: "installed"`.
+
+- [ ] **Antigravity: global install** (optional — writes the real Antigravity skills dir)
+  ```bash
+  dittosh skills add swift-sdk --agent antigravity
+  ```
+  Expect: `where` is `~/.gemini/config/skills/swift-sdk` (the current global
+  dir; legacy `~/.gemini/antigravity/skills` is detection-only). Detection
+  triggers on `~/.gemini/antigravity` (IDE) or `~/.gemini/config`. Clean up by
+  removing `~/.gemini/config/skills/swift-sdk` afterwards if unwanted.
+
+## 5. Global install (optional — writes real agent config dirs)
 
 - [ ] **Install globally for one agent**
   ```bash
   dittosh skills add --agent claude
   ```
-  Expect: `where` is `~/.claude/skills/dql`; `dittosh skills list` now shows
+  Expect: `where` is `~/.claude/skills/write-dql`; `dittosh skills list` now shows
   a `global` row for it. Re-run without `--force` → `skipped`. Clean up by
-  removing `~/.claude/skills/dql` afterwards if you don't want to keep it.
+  removing `~/.claude/skills/write-dql` afterwards if you don't want to keep it.
 
 - [ ] **Default agent selection** (optional)
   ```bash
@@ -149,7 +275,7 @@ next to the skill files — that's what `list`/`update` read.
   exists). With none detectable: `No agents detected — pass --agent
   explicitly…`, exit 2.
 
-## 5. Cleanup
+## 6. Cleanup
 
 - [ ] **Remove the scratch dirs**
   ```bash
