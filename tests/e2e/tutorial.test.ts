@@ -39,6 +39,8 @@ describe("e2e: dittosh tutorial (Markdown generator)", () => {
       expect(md).toMatch(/^# Ditto CLI: a hands-on tutorial/);
       expect(md).toContain("Diagnostics and advanced DQL");
       expect(md).toContain("dittosh tutorial --interactive");
+      expect(md).toContain("Query Ditto Server over HTTP");
+      expect(md).toContain("dittosh server doctor");
 
       const again = await cli(["tutorial"], { cwd: dir });
       expect(again.exitCode).toBe(2);

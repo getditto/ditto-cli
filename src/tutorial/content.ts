@@ -753,6 +753,91 @@ the CLI, and upgrading the CLI does not automatically update skills.
       ],
     },
     {
+      title: "Query Ditto Server over HTTP",
+      blocks: [
+        text(`
+Everything so far used the local, offline store. \`dittosh server\` instead calls
+the HTTP API of **Ditto Server** (the Big Peer behind your Ditto app) — the same
+API the portal's DQL editor uses. It needs your own app's URL and API key, and
+it reads and writes that app's **real data**, so practice against a development
+app. Nothing is synchronized with the local store; the two are separate.
+
+See what the server commands cover (no account needed):
+`),
+        sh(
+          `
+dittosh server --help
+dittosh server execute --help
+`,
+          ["DITTOSH_SERVER_URL", "remote-execute", "/api/v5/store/execute"],
+        ),
+        text(`
+**Optional — needs a Ditto app.** In the portal, open your app: the URL is the
+**Cloud URL Endpoint** under "Connecting via HTTP" (it looks like
+\`xxxx.cloud.dittolive.app/<app-id>\`), and API keys are created under
+**Auth → New API key**. Read the key without echoing it, so it stays out of your
+shell history and \`ps\`, then check the setup:
+`),
+        shManual(`
+export DITTOSH_SERVER_URL=https://xxxx.cloud.dittolive.app/your-app-id
+read -rs DITTOSH_SERVER_API_KEY && export DITTOSH_SERVER_API_KEY
+dittosh server doctor
+`),
+        text(`
+\`doctor\` checks the configuration, the connection, and the API key with a
+trivial query, and says where each value came from. It exits with code 3 when
+something is wrong. Instead of exporting variables you can put
+\`DITTOSH_SERVER_URL=…\` and \`DITTOSH_SERVER_API_KEY=…\` in a \`.env\` file in the
+directory where you run \`dittosh\`, or pass \`--url\` and \`--api-key\`; exported
+variables win over \`.env\`, and flags win over both.
+
+\`server execute\` takes the same statement, \`--param\`, \`--args\`, \`--file\`,
+stdin, \`--format\`, and \`--out\` options as \`dittosh dql\`, and its results look
+the same. Replace \`customers\` with a collection in your app:
+`),
+        shManual(String.raw`
+dittosh server execute "SELECT * FROM customers LIMIT 3"
+dittosh server execute "SELECT count(*) AS n FROM customers WHERE tier = :tier" --param tier=gold
+dittosh server execute "EXPLAIN SELECT * FROM customers WHERE tier = 'gold'"
+dittosh server execute "SELECT * FROM customers LIMIT 20" --out customers.csv
+`),
+        text(`
+Write to a scratch collection, then remove it. Unlike \`EVICT\` in the local
+store, \`DELETE\` on the server removes the document for every device that syncs
+with this app:
+`),
+        shManual(`
+dittosh server execute "INSERT INTO dittosh_tutorial DOCUMENTS ({'_id':'t1','note':'hello'})"
+dittosh server execute "UPDATE dittosh_tutorial SET note = 'updated' WHERE _id = 't1'"
+dittosh server execute "SELECT * FROM dittosh_tutorial WHERE _id = 't1'"
+dittosh server execute "DELETE FROM dittosh_tutorial WHERE _id = 't1'"
+`),
+        text(`
+Mutations print \`OK\` on stdout, with the transaction ID and the number of
+documents changed on stderr. Because stdout carries only results, the local and
+server commands compose. This copies a product from your local practice store
+to the server (\`--args -\` reads the parameters from stdin; needs \`jq\`):
+`),
+        shManual(`
+dittosh dql "SELECT * FROM products WHERE _id = 'p1'" | jq '{doc: .[0]}' |
+  dittosh server execute "INSERT INTO dittosh_tutorial DOCUMENTS (:doc)" --args -
+dittosh server execute "DELETE FROM dittosh_tutorial WHERE _id = 'p1'"
+`),
+        text(`
+The group covers more of the HTTP API. Each command's \`--help\` shows the request
+it sends and examples:
+
+- \`server remote-execute\`: run a \`SYNC CONTEXT\` statement on connected devices.
+- \`server attachment upload <file>\` and \`server attachment get <id>\`: attachments.
+- \`server roles\`, \`server users\`, and \`server webhook-secrets\`: app permissions
+  and authentication-webhook secrets, the same calls the portal makes.
+
+When you are done, remove the credentials from this terminal:
+`),
+        shManual("unset DITTOSH_SERVER_URL DITTOSH_SERVER_API_KEY"),
+      ],
+    },
+    {
       title: "Report a problem",
       blocks: [
         text(`
@@ -838,6 +923,7 @@ const TROUBLESHOOTING = `
 | \`.metrics\` says metrics are disabled | Restart the shell; metrics are enabled when the store opens. |
 | Agent skills are not discovered | Confirm the project path, inspect \`skills list\`, and start a fresh session in that AI tool. |
 | Startup warnings alongside results | Native SDK startup messages go to stderr; use stdout for JSON pipelines. |
+| \`dittosh server\` exits with code 3 | Run \`dittosh server doctor\`: it shows where the URL and API key came from and which check failed. |
 | Anything else | Run \`dittosh doctor --report\` and attach the file to a GitHub issue. |
 `;
 
@@ -847,20 +933,23 @@ export function renderTutorial(ctx: TutorialContext): string {
   const out: string[] = [];
   out.push("# Ditto CLI: a hands-on tutorial", "");
   out.push(
-    `**Release:** \`dittosh\` ${ctx.cliVersion} (Ditto SDK ${ctx.sdkVersion}) · **Time:** about 35 minutes · **Shell:** Bash or Zsh`,
+    `**Release:** \`dittosh\` ${ctx.cliVersion} (Ditto SDK ${ctx.sdkVersion}) · **Time:** about 40 minutes · **Shell:** Bash or Zsh`,
     "",
   );
   out.push(
     `
 Use the Ditto CLI to explore an offline database, run DQL, import and export
-documents, investigate query performance, watch live system metrics, and install
-skills for AI coding tools. This walkthrough uses a separate practice directory,
-so its database exercises do not change your existing Ditto data.
+documents, investigate query performance, watch live system metrics, query Ditto
+Server over HTTP, and install skills for AI coding tools. This walkthrough uses a
+separate practice directory, so its database exercises do not change your
+existing Ditto data.
 
 The CLI runs DQL locally with an embedded offline license. You do not need a Ditto
-account, database credentials, or a running server. This release does not connect
-to a cloud database or synchronize with other devices. Internet access is needed
-for installation, upgrades, and downloading agent skills.
+account, database credentials, or a running server, and the local store never
+synchronizes with other devices. One optional section shows \`dittosh server\`,
+which queries your own Ditto app over HTTP and needs that app's URL and API key.
+Internet access is needed for installation, upgrades, downloading agent skills,
+and \`dittosh server\`.
 `.trim(),
     "",
   );
