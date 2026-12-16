@@ -153,6 +153,39 @@ export class PortalClient {
     return name === "TimeoutError" || name === "AbortError";
   }
 
+  /**
+   * What to do about an RBAC (roles/users) error, per the portal's PORT-1016
+   * contract. A 404 with an empty body means role/user management is not
+   * enabled on this deployment (versioned RBAC off, or the app not opted in);
+   * a JSON 404 is an ordinary "no such role/user". Listings have nothing to be
+   * missing, so any 404 on them means the same thing.
+   */
+  static errorHint(
+    status: number,
+    code: string | undefined,
+    method: string,
+    path: string,
+    body: string,
+  ): string | undefined {
+    if (code === "ROLE_ASSIGNED") {
+      return "users still hold this role; remove it from them first (server users set-roles)";
+    }
+    if (code === "ADMIN_REQUIRED") {
+      return "this API key is not allowed to manage roles and users for the app";
+    }
+    if (code === "ADMIN_GATE_UNAVAILABLE") {
+      return "the deployment cannot verify an administrator for role/user management (server configuration, not your key)";
+    }
+    const m = /^\/api\/v4\/auth\/(roles|users)(\/|$)/.exec(path);
+    if (status === 404 && m) {
+      const listing = method === "GET" && m[2] === "";
+      if (listing || !body.trim()) {
+        return "role/user management is not enabled for this app on this deployment";
+      }
+    }
+    return undefined;
+  }
+
   /** A 2xx body can still carry a DQL-style error envelope — check before trusting data. */
   private static assertNoErrorBody(status: number, data: unknown): void {
     const desc = (data as { error?: { description?: unknown } } | undefined)?.error?.description;
@@ -244,13 +277,20 @@ export class PortalClient {
     }
 
     if (res.status < 200 || res.status >= 300) {
+      // RBAC errors carry a stable `{code, message?}` envelope (PORT-1016
+      // contract); show the code, and the raw body only when there is neither.
+      const rawCode = (data as { code?: unknown })?.code;
+      const code = typeof rawCode === "string" && rawCode ? rawCode : undefined;
       const message =
         (data as { message?: string })?.message ??
         (data as { error?: { description?: string } })?.error?.description ??
-        text.trim();
+        (code ? "" : text.trim());
+      const hint = PortalClient.errorHint(res.status, code, method, path, text);
       throw new PortalApiError(
         res.status,
-        this.redact(`HTTP ${res.status} from Ditto Server${message ? `: ${message}` : ""}`),
+        this.redact(
+          `HTTP ${res.status} from Ditto Server${code ? ` (${code})` : ""}${message ? `: ${message}` : ""}${hint ? ` — ${hint}` : ""}`,
+        ),
       );
     }
     return { status: res.status, data, text };

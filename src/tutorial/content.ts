@@ -795,7 +795,7 @@ variables win over \`.env\`, and flags win over both.
 stdin, \`--format\`, and \`--out\` options as \`dittosh dql\`, and its results look
 the same. Replace \`customers\` with a collection in your app:
 `),
-        shManual(String.raw`
+        shManual(`
 dittosh server execute "SELECT * FROM customers LIMIT 3"
 dittosh server execute "SELECT count(*) AS n FROM customers WHERE tier = :tier" --param tier=gold
 dittosh server execute "EXPLAIN SELECT * FROM customers WHERE tier = 'gold'"

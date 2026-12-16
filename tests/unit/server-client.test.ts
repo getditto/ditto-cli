@@ -289,6 +289,77 @@ describe("PortalClient RBAC", () => {
   });
 });
 
+describe("RBAC error contract (cloud-services PORT-1016)", () => {
+  async function failure(
+    call: (c: PortalClient) => Promise<unknown>,
+    reply: { status: number; body?: unknown; text?: string },
+  ): Promise<PortalApiError> {
+    const { fetchImpl } = mockFetch(() => reply);
+    const err = await call(makeClient(fetchImpl)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PortalApiError);
+    return err as PortalApiError;
+  }
+
+  it("409 ROLE_ASSIGNED keeps the code and message and says what to do", async () => {
+    const err = await failure((c) => c.deleteRole("staff"), {
+      status: 409,
+      body: { code: "ROLE_ASSIGNED", message: "Role has active assignments" },
+    });
+    expect(err.exitCode).toBe(1);
+    expect(err.message).toBe(
+      "HTTP 409 from Ditto Server (ROLE_ASSIGNED): Role has active assignments — users still hold this role; remove it from them first (server users set-roles)",
+    );
+  });
+
+  it("403 codes without a message show the code, not raw JSON", async () => {
+    const denied = await failure((c) => c.createRole({ name: "x" }), {
+      status: 403,
+      body: { code: "ADMIN_REQUIRED" },
+    });
+    expect(denied.exitCode).toBe(3);
+    expect(denied.message).toContain("(ADMIN_REQUIRED) — this API key is not allowed");
+    expect(denied.message).not.toContain("{");
+
+    const gate = await failure((c) => c.setUserRoles("u1", []), {
+      status: 403,
+      body: { code: "ADMIN_GATE_UNAVAILABLE" },
+    });
+    expect(gate.message).toContain("(ADMIN_GATE_UNAVAILABLE) — the deployment cannot verify");
+  });
+
+  it("an empty-body 404 on a role/user write means RBAC is not enabled", async () => {
+    for (const call of [
+      (c: PortalClient) => c.createRole({ name: "x" }),
+      (c: PortalClient) => c.deleteRole("x"),
+      (c: PortalClient) => c.setUserRoles("u1", ["x"]),
+      (c: PortalClient) => c.deleteUser("u1"),
+    ]) {
+      const err = await failure(call, { status: 404, text: "" });
+      expect(err.message).toBe(
+        "HTTP 404 from Ditto Server — role/user management is not enabled for this app on this deployment",
+      );
+    }
+  });
+
+  it("a JSON 404 on a write is an ordinary not-found; any 404 on a listing is not-enabled", async () => {
+    const missing = await failure((c) => c.deleteUser("ghost"), {
+      status: 404,
+      body: { message: "user not found" },
+    });
+    expect(missing.message).toBe("HTTP 404 from Ditto Server: user not found");
+
+    for (const call of [(c: PortalClient) => c.listRoles(), (c: PortalClient) => c.listUsers()]) {
+      const err = await failure(call, { status: 404, body: { message: "Not Found" } });
+      expect(err.message).toContain("role/user management is not enabled");
+    }
+  });
+
+  it("non-RBAC endpoints get no RBAC hint", async () => {
+    const err = await failure((c) => c.getAttachment("nope"), { status: 404, text: "" });
+    expect(err.message).toBe("HTTP 404 from Ditto Server");
+  });
+});
+
 describe("PortalClient webhook secrets", () => {
   it("list normalizes {} to []", async () => {
     const { fetchImpl } = mockFetch(() => ({ body: {} }));

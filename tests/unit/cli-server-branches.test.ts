@@ -872,10 +872,10 @@ describe("regression: round-3 agreed minors", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("users list 404 → exit 1 with an unsupported-endpoint hint", async () => {
+  it("users list 404 → exit 1 with a not-enabled hint", async () => {
     const { program } = buildProgram(() => ({ status: 404, body: { message: "Not Found" } }));
     await run(program, ["server", "users", "list"]);
     expect(process.exitCode).toBe(1);
-    expect(stderr()).toContain("may not support the users endpoint");
+    expect(stderr()).toContain("role/user management is not enabled");
   });
 });
