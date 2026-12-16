@@ -110,6 +110,26 @@ cluster F creates.
 - [x] Vendor specs + `scripts/sync-api-specs.ts` + spec coverage test (`tests/unit/api-coverage.test.ts`: unmapped endpoints fail; not-yet-built ones are listed as pending by phase, and each phase moves its rows to a command).
 - [x] AGENTS.md hard-rule rewording (approved wording above).
 
+**Validated live (2026-12-16).** Built CLI before Phase 0 (`5bcb9bc`) vs after
+(`069c372`), same 39 `server` scenarios against the SaaS app (repo `.env`) and the
+local `retail` Big Peer (classic operator 0.18.1, ingress port-forward on 8081):
+doctor, SELECT/params/EXPLAIN/v4, DQL error, remote-execute (usage + no peer),
+attachment errors, roles/users/webhook-secrets, 401 with a bad key, INSERT/UPDATE/
+DELETE, connection refused, a 2 s timeout, bad URL, no config. Exit code, stdout,
+and stderr identical in all of them (the one diff was test ordering: the old build
+ran the DELETE first). Attachment upload + download round trip byte-identical on
+SaaS, both `-o` and piped (download now goes through `HttpCore.requestBytes`).
+`HttpCore` called directly: legacy `/store/find` errors (`{message}`) on both
+servers; the local operator API with a `portal-self-managed`-audience token: list
+apps 200, invalid and missing app name 422, missing app 404, bad token 401 (exit 3).
+**Finding:** the operator's 422 bodies are plain text, not the `{error, message}`
+JSON in the portal's types; the raw-text fallback shows them in full.
+**Finding:** the local `retail` Big Peer answers attachment upload with HTTP 500
+"Internal error" in both builds (server side; SaaS works). Phase A's attachment
+work must be verified on SaaS, or the local Big Peer's attachment storage fixed.
+Negative checks: an unmapped endpoint fails `api-coverage.test.ts`; a changed
+vendored spec makes `npm run specs:sync -- --check` exit 1.
+
 ### Phase A: finish the app API (small)
 
 - [ ] `server revocations create --filter <dql> --reason <text>`: always confirms (permanent, no delete endpoint); help text warns to reject the identity in the auth webhook first; prints `{_id, transactionId}`.
