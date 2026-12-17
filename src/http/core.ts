@@ -121,6 +121,8 @@ export interface HttpCoreOptions {
   timeoutMs?: number;
   /** Extra advice appended to API error messages, by status/code/route. */
   errorHint?: ErrorHint;
+  /** Shorten a server's error message before it is shown (the hint still sees the raw body). */
+  messageFilter?: (message: string) => string;
 }
 
 export interface RequestOptions {
@@ -144,6 +146,7 @@ export class HttpCore {
   private readonly fetchImpl: FetchLike;
   readonly timeoutMs: number;
   private readonly errorHint?: ErrorHint;
+  private readonly messageFilter?: (message: string) => string;
 
   constructor(opts: HttpCoreOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
@@ -155,6 +158,7 @@ export class HttpCore {
     this.fetchImpl = opts.fetchImpl ?? (fetch as unknown as FetchLike);
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.errorHint = opts.errorHint;
+    this.messageFilter = opts.messageFilter;
   }
 
   /** Redact the credentials if they ever leak into a server/transport message (long values only — short ones mangle English words). */
@@ -220,7 +224,9 @@ export class HttpCore {
   }
 
   private apiError(status: number, method: string, path: string, data: unknown, text: string) {
-    const { code, message } = parseErrorBody(data, text);
+    const parsed = parseErrorBody(data, text);
+    const code = parsed.code;
+    const message = this.messageFilter ? this.messageFilter(parsed.message) : parsed.message;
     const hint = this.errorHint?.(status, code, method, path, text);
     return new HttpApiError(
       status,

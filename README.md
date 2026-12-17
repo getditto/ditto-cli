@@ -231,6 +231,32 @@ Find the URL in the portal → your app → "Connecting via HTTP" → **Cloud UR
 
 Every command's `--help` documents its request body and examples (the RBAC endpoints aren't publicly documented — the help text is the reference). Batch mode: auth/connection failures stop the batch with exit 3 even under `--continue-on-error`; a timeout does *not* mean the statement failed — a mutation may still commit server-side.
 
+### `dittosh operator` — self-managed apps over the Ditto Operator API
+
+Manage Big Peer apps on your own Kubernetes cluster through the Ditto Operator's management API (the API the self-managed portal uses). A different server and credentials from `dittosh server`:
+
+```bash
+kubectl -n ditto port-forward svc/ditto-operator 8080:80 &
+export DITTOSH_OPERATOR_TOKEN=$(kubectl create token ditto-portal-admin -n ditto --audience=portal-self-managed --duration=24h)
+export DITTOSH_OPERATOR_BIG_PEER=my-big-peer
+dittosh operator doctor
+dittosh operator apps create my-app
+dittosh operator api-keys create my-app local --write all --server-env >> .env   # then: dittosh server doctor
+```
+
+**Configuration**, per value (first hit wins): flags `--operator-url` / `--operator-token` / `--namespace` / `--big-peer` > shell env `DITTOSH_OPERATOR_URL` / `DITTOSH_OPERATOR_TOKEN` / `DITTOSH_OPERATOR_NAMESPACE` / `DITTOSH_OPERATOR_BIG_PEER` > a cwd `.env` > defaults (`http://localhost:8080`, namespace `ditto`). The token needs the `portal-self-managed` audience; any other audience gets 401 even though kubectl accepts it. Cleartext `http://` is accepted only for loopback (a port-forward).
+
+| Command | What it calls (under `/namespace/{ns}/bigPeer/{bigPeer}/app`) |
+|---|---|
+| `operator doctor` | config → connection → auth (`GET …/app`); shows the token's expiry and the Big Peer's apps |
+| `operator apps list/get/create/update/replace/delete` | `GET`/`POST …/app`, `GET`/`PATCH`/`PUT`/`DELETE …/app/{app}`; `create` takes `--app-id`, `--auth-providers`, or `--body` |
+| `operator api-keys list/get/create/delete` | `…/app/{app}/apiKey[/{name}]`; `create` prints the key **once** (defaults: read all, write none, 90 days; `--read`/`--write all\|none`, `--read-query`/`--write-query collection=query`, `--remote-query`, `--expires 30d`); `--server-env [base-url]` prints `DITTOSH_SERVER_URL`/`DITTOSH_SERVER_API_KEY` lines for `dittosh server` |
+| `operator providers add/delete` | `POST …/provider` (`--webhook-url`, or `--anonymous --shared-token`), `DELETE …/provider/{name}` (the spec's `POST` answers 405) |
+| `operator replications get/create/update/replace/delete` | `…/app/{app}/bigPeerReplication[/{name}]` (`--connection host:port`, `--query collection=query`); there is no list endpoint |
+| `operator data-bridges list/get/create/delete` | `…/app/{app}/dataBridge[/{name}]`; Kafka by flags (`--source`, `--stream-type`, `--partitions`), Mongo connectors by `--body` |
+
+Every create/update also takes `--body <json|@file|->` with the full object, checked client-side first. Deletes confirm (`-y` to skip). Auth providers use the operator's wire form, `{"tokenWebhook": {"url"}}` or `{"anonymous": {"permission", "sessionLength", "sharedToken"}}` (the spec's `{"type": …}` form is rejected). **Operator 0.18.x cannot update an existing resource:** `apps update/replace`, `providers add`, and `replications update/replace` fail with HTTP 500 "metadata.managedFields must be nil"; the CLI says so. Delete and recreate, or upgrade the operator.
+
 ### Global flags
 
 `--no-color`, `--quiet` (suppress informational notes), `--no-update-check` (planned; update flow lands in a later milestone).

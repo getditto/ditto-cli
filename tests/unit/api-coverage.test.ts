@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Command } from "commander";
 import { describe, expect, it } from "vitest";
+import { registerOperatorGroup } from "../../src/cli/groups/operator/index.js";
 import { registerServerGroup } from "../../src/cli/groups/server/index.js";
 
 /**
@@ -14,10 +15,10 @@ import { registerServerGroup } from "../../src/cli/groups/server/index.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 /**
- * `notServed`: documented, but Ditto Server has no such route (checked live);
+ * `notServed`: documented, but the server (Ditto Server or the operator) has no such route (checked live);
  * the reason names the command that covers the operation and the docs issue.
  */
-type Mapping = { cmd: string } | { pending: "D" } | { notServed: string };
+type Mapping = { cmd: string } | { pending: string } | { notServed: string };
 
 const OP = "/namespace/{namespace}/bigPeer/{big_peer_name}/app";
 const COVERAGE: Record<string, Mapping> = {
@@ -54,28 +55,41 @@ const COVERAGE: Record<string, Mapping> = {
   "GET /api/v4/auth/revocations": { cmd: "server revocations list" },
   "POST /_ditto/auth/http_login": { cmd: "server login" },
   // Operator Management API
-  [`GET ${OP}`]: { pending: "D" },
-  [`POST ${OP}`]: { pending: "D" },
-  [`GET ${OP}/{app_name}`]: { pending: "D" },
-  [`PUT ${OP}/{app_name}`]: { pending: "D" },
-  [`PATCH ${OP}/{app_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/apiKey`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/apiKey`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/apiKey/{api_key_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}/apiKey/{api_key_name}`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/bigPeerReplication`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: { pending: "D" },
-  [`PUT ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: { pending: "D" },
-  [`PATCH ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/dataBridge`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/dataBridge`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/dataBridge/{data_bridge_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}/dataBridge/{data_bridge_name}`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/provider`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/provider/{provider_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}/provider/{provider_name}`]: { pending: "D" },
+  [`GET ${OP}`]: { cmd: "operator apps list" },
+  [`POST ${OP}`]: { cmd: "operator apps create" },
+  [`GET ${OP}/{app_name}`]: { cmd: "operator apps get" },
+  [`PUT ${OP}/{app_name}`]: { cmd: "operator apps replace" },
+  [`PATCH ${OP}/{app_name}`]: { cmd: "operator apps update" },
+  [`DELETE ${OP}/{app_name}`]: { cmd: "operator apps delete" },
+  [`GET ${OP}/{app_name}/apiKey`]: { cmd: "operator api-keys list" },
+  [`POST ${OP}/{app_name}/apiKey`]: { cmd: "operator api-keys create" },
+  [`GET ${OP}/{app_name}/apiKey/{api_key_name}`]: { cmd: "operator api-keys get" },
+  [`DELETE ${OP}/{app_name}/apiKey/{api_key_name}`]: { cmd: "operator api-keys delete" },
+  [`POST ${OP}/{app_name}/bigPeerReplication`]: { cmd: "operator replications create" },
+  [`GET ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: {
+    cmd: "operator replications get",
+  },
+  [`PUT ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: {
+    cmd: "operator replications replace",
+  },
+  [`PATCH ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: {
+    cmd: "operator replications update",
+  },
+  [`DELETE ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: {
+    cmd: "operator replications delete",
+  },
+  [`GET ${OP}/{app_name}/dataBridge`]: { cmd: "operator data-bridges list" },
+  [`POST ${OP}/{app_name}/dataBridge`]: { cmd: "operator data-bridges create" },
+  [`GET ${OP}/{app_name}/dataBridge/{data_bridge_name}`]: { cmd: "operator data-bridges get" },
+  [`DELETE ${OP}/{app_name}/dataBridge/{data_bridge_name}`]: {
+    cmd: "operator data-bridges delete",
+  },
+  [`POST ${OP}/{app_name}/provider`]: { cmd: "operator providers add" },
+  [`POST ${OP}/{app_name}/provider/{provider_name}`]: {
+    notServed:
+      "405 on operator 0.18.1 (2026-12-17); `operator providers delete` sends DELETE like the portal. Spec issue.",
+  },
+  [`DELETE ${OP}/{app_name}/provider/{provider_name}`]: { cmd: "operator providers delete" },
 };
 
 const METHODS = ["get", "post", "put", "patch", "delete"];
@@ -109,6 +123,7 @@ function allEndpoints(): string[] {
 function program(): Command {
   const p = new Command();
   registerServerGroup(p.command("server"));
+  registerOperatorGroup(p.command("operator"));
   return p;
 }
 
@@ -140,11 +155,11 @@ describe("public HTTP API coverage", () => {
     expect(missing).toEqual([]);
   });
 
-  it("pending endpoints, by M10 phase (shrinks to nothing by Phase E)", () => {
+  it("no endpoint is pending (M10 Phase D covered the last ones)", () => {
     const pending: Record<string, number> = {};
     for (const m of Object.values(COVERAGE)) {
       if ("pending" in m) pending[m.pending] = (pending[m.pending] ?? 0) + 1;
     }
-    expect(pending).toEqual({ D: 22 });
+    expect(pending).toEqual({});
   });
 });

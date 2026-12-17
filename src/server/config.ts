@@ -44,7 +44,7 @@ export class ApiVersionError extends Error {
 }
 
 /** Loopback hosts where cleartext http is fine (local dev servers, e2e mocks). */
-function isLoopback(hostname: string): boolean {
+export function isLoopback(hostname: string): boolean {
   const h = hostname.toLowerCase();
   return (
     h === "localhost" ||

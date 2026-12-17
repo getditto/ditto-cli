@@ -855,6 +855,11 @@ it sends and examples:
   store API, for apps still written against it. Its queries name arguments
   \`$args.name\` instead of \`:name\`. Use \`server execute\` for anything new.
 
+If you run Ditto on your own Kubernetes cluster, \`dittosh operator\` manages the
+apps themselves through the Ditto Operator: create an app, then
+\`operator api-keys create <app> <name> --write all --server-env\` prints the two
+\`DITTOSH_SERVER_*\` lines that point \`dittosh server\` at it.
+
 When you are done, remove the credentials from this terminal:
 `),
         shManual("unset DITTOSH_SERVER_URL DITTOSH_SERVER_API_KEY DITTOSH_SERVER_APP_TOKEN TOKEN"),
