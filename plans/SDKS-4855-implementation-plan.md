@@ -204,8 +204,8 @@ Branch: `aaronlabeau/sdks-4855-dql-cli-tool`. This file is the working checklist
 - [x] Phase A — `server revocations`, attachments v5 + `--wait`, webhook `--not-before`, live check of webhook rotate/delete wire forms (validated 2026-12-16; webhook happy path not live-verified: no TokenWebhook provider on the dev app)
 - [x] Phase B — `server login` (JWT `http_login`) + `--token`/`DITTOSH_SERVER_TOKEN` (validated 2026-12-16; happy path live on the local Big Peer with a throwaway webhook provider; SaaS has no Auth Webhook provider)
 - [x] Phase C — `server legacy find|findbyid|count|write` (validated 2026-12-17 on SaaS and the local Big Peer; write batches are not atomic; legacy queries take `$args.name`, not `:name`)
-- [x] Phase D — `dittosh operator` (apps, api-keys, replications, data-bridges, providers, doctor) (validated 2026-12-17 on the local operator 0.18.1; updates hit the operator's managedFields bug; the `docs/testing-operator.md` run on a `cluster init` setup waits for Phase F)
-- [ ] Phase F: `dittosh cluster init --profile classic|vnext` (writes operator values + Big Peer YAML + .env, prints the helm/kubectl commands to run; installs nothing) and read-only `cluster check`
+- [x] Phase D — `dittosh operator` (apps, api-keys, replications, data-bridges, providers, doctor) (validated 2026-12-17 on the local operator 0.18.1; updates hit the operator's managedFields bug; the `docs/testing-operator.md` run on `cluster init` setups done in Phase F)
+- [x] Phase F: `dittosh cluster init --profile classic|vnext` (writes operator values + Big Peer YAML + .env, prints the helm/kubectl commands to run; installs nothing) and read-only `cluster check` (validated 2026-12-17: classic and vNext from the printed steps on a separate Colima profile)
 - [ ] Phase E — spec coverage green, release notes
 
 ## Cross-cutting checklist (every milestone)
