@@ -124,7 +124,7 @@ export class OperatorClient {
     }
     if (/managedFields must be nil/.test(body)) {
       return (
-        "this operator version cannot update an existing resource (a known bug in 0.18.x); " +
+        "this operator version cannot update an existing resource (a known bug in operators 0.18.1 through 1.0.0-experimental.4); " +
         "delete and recreate it, or upgrade the operator"
       );
     }

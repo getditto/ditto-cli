@@ -69,7 +69,7 @@ Commands:
   data-bridges    list / get / create (Kafka by flags, Mongo by --body) / delete
   doctor          check the URL, token, and Big Peer before scripting
 
-Known operator 0.18.x limitation: updating an existing resource (apps
+Known operator limitation (0.18.1 through 1.0.0-experimental.4): updating an existing resource (apps
 update/replace, providers add, replications update/replace) fails with HTTP 500
 "metadata.managedFields must be nil". Delete and recreate, or upgrade.
 
@@ -542,7 +542,7 @@ Examples:
   dittosh operator providers add my-app hook --body '{"tokenWebhook":{"url":"https://auth.example/ditto"}}'
 
 Then log in through it with: dittosh server login --provider <name>
-(operator 0.18.x: adding a provider fails with HTTP 500 "metadata.managedFields
+(operators 0.18.1 through 1.0.0-experimental.4: adding a provider fails with HTTP 500 "metadata.managedFields
 must be nil"; pass --auth-providers to "apps create" instead.)
 `,
     )

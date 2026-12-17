@@ -215,7 +215,7 @@ export class PortalClient {
     // Older Big Peers (e.g. 1.59 self-managed) have no route at all: empty 404.
     if (status === 404 && !body.trim()) {
       if (path.startsWith("/api/v4/auth/revocations")) {
-        return "revocations are not available on this deployment (the Big Peer predates them)";
+        return "revocations are not available on this deployment (older Big Peers and the vNext API server do not serve them)";
       }
       if (path.startsWith("/api/v4/auth/webhook/secret")) {
         return "webhook secrets are not available on this deployment (the Big Peer predates them)";
