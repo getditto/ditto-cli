@@ -203,7 +203,7 @@ Branch: `aaronlabeau/sdks-4855-dql-cli-tool`. This file is the working checklist
 - [x] Phase 0 — shared HTTP core, `{error:{code,message}}` envelope, vendored specs + spec coverage test, AGENTS.md hard-rule rewording (approved)
 - [x] Phase A — `server revocations`, attachments v5 + `--wait`, webhook `--not-before`, live check of webhook rotate/delete wire forms (validated 2026-12-16; webhook happy path not live-verified: no TokenWebhook provider on the dev app)
 - [x] Phase B — `server login` (JWT `http_login`) + `--token`/`DITTOSH_SERVER_TOKEN` (validated 2026-12-16; happy path live on the local Big Peer with a throwaway webhook provider; SaaS has no Auth Webhook provider)
-- [ ] Phase C — `server legacy find|findbyid|count|write`
+- [x] Phase C — `server legacy find|findbyid|count|write` (validated 2026-12-17 on SaaS and the local Big Peer; write batches are not atomic; legacy queries take `$args.name`, not `:name`)
 - [ ] Phase D — `dittosh operator` (apps, api-keys, replications, data-bridges, providers, doctor)
 - [ ] Phase F: `dittosh cluster init --profile classic|vnext` (writes operator values + Big Peer YAML + .env, prints the helm/kubectl commands to run; installs nothing) and read-only `cluster check`
 - [ ] Phase E — spec coverage green, release notes

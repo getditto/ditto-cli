@@ -37,10 +37,10 @@ Status: ✅ shipped (M9) · 🟡 shipped, needs a change · ❌ missing.
 |---|---|---|---|---|
 | `POST /api/v{4,5}/store/execute` | ✅ | ✅ | ✅ `server execute` | — |
 | `POST /api/v5/sync/remote_execute` | ✅ | ✅ | ✅ `server remote-execute` | — |
-| `POST /api/v4/store/find` | ✅ | ✅ (legacy) | ❌ | C |
-| `POST /api/v4/store/findbyid` | ✅ | ✅ (legacy) | ❌ | C |
-| `POST /api/v3/store/count` | ✅ | ✅ (legacy) | ❌ | C |
-| `POST /api/v4/store/write` (update/upsert/remove) | ✅ | ✅ (legacy) | ❌ | C |
+| `POST /api/v4/store/find` | ✅ | ✅ (legacy) | ✅ `server legacy find` | C |
+| `POST /api/v4/store/findbyid` | ✅ | ✅ (legacy) | ✅ `server legacy findbyid` | C |
+| `POST /api/v3/store/count` | ✅ | ✅ (legacy) | ✅ `server legacy count` | C |
+| `POST /api/v4/store/write` (update/upsert/remove) | ✅ | ✅ (legacy) | ✅ `server legacy write` | C |
 | `POST /api/v{4,5}/attachments/upload`, `GET …/attachments/{id}` | v4 | v5 | ✅ v5 default, `--api-version v4`, `get --wait` | A |
 | `GET/POST/DELETE /api/v4/auth/roles[/{name}]` | ✅ | ❌ | ✅ `server roles` | — |
 | `GET/PATCH/DELETE /api/v4/auth/users[/{id}]` | ✅ | ❌ | ✅ `server users` | — |
@@ -245,10 +245,54 @@ an injected prompt).
 
 ### Phase C: legacy store API (small–medium)
 
-- [ ] `server legacy find|findbyid|count|write` with the OpenAPI request schemas (`FindRequest`, `FindByIdRequest`, `CountRequest`, `WriteRequest`), versions as the portal uses them (count = v3, others = v4).
-- [ ] `write` takes `--update`/`--upsert`/`--remove` or a raw `--commands @file.json` batch (one transaction).
-- [ ] Help marks the group **legacy** and points to `server execute`; documents the live finding that `:param` placeholders are rejected.
-- [ ] Results through the same renderers as `execute`; `--txn-id` supported.
+- [x] `server legacy find|findbyid|count|write` with the OpenAPI request schemas (`FindRequest`, `FindByIdRequest`, `CountRequest`, `WriteRequest`), versions as the portal uses them (count = v3, others = v4).
+- [x] `write` takes `--upsert`/`--update`/`--remove` (remove confirms) or a raw `--commands @file.json` batch, validated client-side. ~~One transaction~~: the server runs a batch one transaction per command and stops at the first failure (see findings).
+- [x] Help marks the group **legacy** and points to `server execute`; documents the live finding that `:param` placeholders are rejected (and a 400 for one gets a `$args.name` hint).
+- [x] Results through the same renderers as `execute` (rows `{_id, ...fields}`; `-o`, `--format`, `--max-rows`, pager); `--txn-id` supported on find/findbyid/count.
+
+**Validated live (2026-12-17).** Built CLI before Phase C (`1a73e0d`) vs after,
+against the SaaS app (repo `.env`) and the local `retail` Big Peer (1.59,
+ingress port-forward on 8081, probed repeatedly before each run). Gates: typecheck,
+lint, `npm test` (82 files, 1,455 tests), `npm run coverage` (94.0 / 89.8 /
+96.7 / 95.2) all exit 0.
+**Unchanged:** the 28 Phase 0 scenarios and the 9 Phase B ones (login error
+paths, API key + token conflict, garbage token, doctor) give identical exit
+code, stdout, and stderr in both builds on both targets (the one diff is a
+volatile transactionId in a doctor line the Phase B script does not mask).
+**New, end to end (34 scenarios, same exit codes on both targets):** upsert
+with a string id, an object id plus `--type views=counter`, and no id (server
+generates one, not returned); `find` sorted, with `$args` (`-p`), paged
+(`--limit 1 --offset 1`), `--types` (`{register|counter: {value}}` per field),
+`--describe` (one `query_details` row), `-o out.csv`; `findbyid` string and
+object ids, missing id → exit 1; `count` (v3) bare and `--format json`;
+`--txn-id 1` → 0, a future `--txn-id` → HTTP 408 "Request Timeout" after ~3 s
+(exit 1); `--update --set --increment` read back through `server execute`
+(`color: "blue"`, `views: 2`); a DQL INSERT read through `legacy findbyid`; a
+`--commands -` batch (upsert + update with `$args` + remove) refused without
+`-y` (exit 2, nothing sent), then applied and read back via DQL; an invalid
+batch → exit 2 before sending; remove without `-y` → exit 2; `remove --query
+true -y` then `count` 0 and DQL `SELECT` `[]`; bad API key → 401, exit 3. Each
+legacy command with a rejected `--token` → 401 + the "run dittosh server
+login again" hint, exit 3, on both targets. No API key in any captured
+output; every scratch collection counts 0 on both targets afterwards.
+**Findings:** (1) Legacy queries take `$args.name`; `:name` is HTTP 400
+``Invalid query: ParseError("Error while parsing: `== :n`")`` on SaaS and 1.59
+(the OpenAPI text recommending `:param` is wrong). (2) A write batch is **not
+atomic**: each command gets its own `transactionId`, and the server stops at
+the first failing command with a 400 that does not say how far it got;
+earlier commands stay committed (verified on both targets). The CLI warns on
+a failing multi-command batch and validates `--commands` client-side first.
+(3) Request bodies are strict: an unknown field is HTTP 400 `Encoding Error:
+Bad JSON … unknown field`, as plain text. (4) `X-DITTO-TXN-ID` ahead of the
+server waits ~3 s then answers 408 (also true of `execute`; a hint could
+help). (5) `serializedAs: latestValuesAndTypes` combined with `describe` +
+`sort` + `offset` answered 500 "failed to serialize fields" once on SaaS;
+each alone works. (6) `--increment` on a field stored as a register replaces
+it with a counter (`find --types` shows both).
+**Not verified live:** the legacy commands with a real `server login` token.
+Adding the throwaway webhook provider to `BigPeer retail` (the Phase B
+recipe) was not permitted in this session; covered by the e2e mock (`count
+--token`) and the rejected-token runs above.
 
 ### Phase D: `dittosh operator` (large)
 
