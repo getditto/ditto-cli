@@ -32,7 +32,9 @@ program.exitOverride();
 
 program
   .name("dittosh")
-  .description("The Ditto CLI — run DQL, load sample datasets, install AI agent skills")
+  .description(
+    "The Ditto CLI — run DQL locally or on Ditto Server, manage self-managed Big Peers, install AI agent skills",
+  )
   .version(CLI_VERSION)
   .option("--no-color", "disable colored output (also: NO_COLOR, CI, non-TTY)")
   .option("--quiet", "suppress informational notes on stderr")
