@@ -255,7 +255,24 @@ dittosh operator api-keys create my-app local --write all --server-env >> .env  
 | `operator replications get/create/update/replace/delete` | `…/app/{app}/bigPeerReplication[/{name}]` (`--connection host:port`, `--query collection=query`); there is no list endpoint |
 | `operator data-bridges list/get/create/delete` | `…/app/{app}/dataBridge[/{name}]`; Kafka by flags (`--source`, `--stream-type`, `--partitions`), Mongo connectors by `--body` |
 
-Every create/update also takes `--body <json|@file|->` with the full object, checked client-side first. Deletes confirm (`-y` to skip). Auth providers use the operator's wire form, `{"tokenWebhook": {"url"}}` or `{"anonymous": {"permission", "sessionLength", "sharedToken"}}` (the spec's `{"type": …}` form is rejected). **Operator 0.18.x cannot update an existing resource:** `apps update/replace`, `providers add`, and `replications update/replace` fail with HTTP 500 "metadata.managedFields must be nil"; the CLI says so. Delete and recreate, or upgrade the operator.
+Every create/update also takes `--body <json|@file|->` with the full object, checked client-side first. Deletes confirm (`-y` to skip). Auth providers use the operator's wire form, `{"tokenWebhook": {"url"}}` or `{"anonymous": {"permission", "sessionLength", "sharedToken"}}` (the spec's `{"type": …}` form is rejected). **Operators 0.18.1 through 1.0.0-experimental.4 cannot update an existing resource:** `apps update/replace`, `providers add`, and `replications update/replace` fail with HTTP 500 "metadata.managedFields must be nil"; the CLI says so. Delete and recreate, or upgrade the operator.
+
+### `dittosh cluster` — generate a local classic or vNext setup
+
+Writes the files for a working local Ditto setup and prints the helm/kubectl commands to run. **It installs nothing**: you run the commands, against the context you choose.
+
+```bash
+dittosh cluster check --profile vnext --context colima-dittosh   # read-only preflight
+dittosh cluster init --profile vnext --context colima-dittosh    # writes ./ditto-vnext, prints the steps
+cd ditto-vnext && dittosh server doctor && dittosh operator doctor   # after running them
+```
+
+| Profile | What you get |
+|---|---|
+| `classic` | Big Peer `1.66.0` (legacy store), operator chart `0.18.1`, portal `0.6.1`; HTTP API through the ingress (`http://localhost:8081/<app-id>`) |
+| `vnext` | document store (MongoDB) + transaction applier + API server (images `2.1.0`), operator chart `1.0.0-experimental.4` with the MongoDB operator, 1 Kafka broker; HTTP API through a port-forward (`http://localhost:8082/<app-id>`) |
+
+`init` writes `operator-values.yaml`, `bigpeer.yaml` (Big Peer, app, API key as an scrypt hash, the `__playgroundProvider` with a generated shared token, the portal login service account), a mode-0600 `.env` that `dittosh server` and `dittosh operator` read from that directory, and a `README.md` with the steps. `check` reports tools, Kubernetes version, capacity, installed charts (an operator that does not fit the profile means a separate cluster: dittosh never upgrades one), CRDs, and free ports. Full guide: [`docs/local-cluster.md`](docs/local-cluster.md).
 
 ### Global flags
 

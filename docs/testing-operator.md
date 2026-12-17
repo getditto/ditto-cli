@@ -11,11 +11,11 @@ note anything off (wrong exit codes, noise on stdout) under the failing item.
 
 Two things that are **not** bugs:
 
-- **Operator 0.18.x cannot update an existing resource.** `apps update` /
+- **Operators 0.18.1 through 1.0.0-experimental.4 cannot update an existing resource.** `apps update` /
   `replace`, `providers add`, and `replications update` / `replace` fail with
   `HTTP 500 … metadata.managedFields must be nil` and a hint saying so
   (exit 1). Creates and deletes work. Newer operators should pass these items;
-  on 0.18.x, record the 500 and move on.
+  on those versions, record the 500 and move on.
 - **Data-bridge Kafka topics can outlive the bridge.** Deleting a bridge
   deletes its `KafkaTopic`, but if the cluster's Kafka has topic deletion
   disabled the topic stays in `Terminating` (`TopicDeletionDisabledException`).
@@ -62,7 +62,7 @@ http://localhost:8080/healthz` → `200`) before trusting it.
 - [ ] Creating it again → exit 1, `… appId is immutable … — a resource with this name already exists`.
 - [ ] `apps get Bad_Name` → exit 2 before any request; `apps get nosuch` → exit 1 `app not found`.
 - [ ] `apps update dittosh-check-app --auth-providers '{"h":{"tokenWebhook":{"url":"https://auth.example/ditto"}}}'`:
-  newer operators return the app with the provider; 0.18.x → the 500 above.
+  newer operators return the app with the provider; 0.18.1 to 1.0.0-experimental.4 → the 500 above.
 
 ## 4. API keys, and the key in `dittosh server`
 
@@ -87,7 +87,7 @@ http://localhost:8080/healthz` → `200`) before trusting it.
 ## 5. Auth providers
 
 - [ ] `providers add dittosh-check-app dittosh-hook --webhook-url https://auth.example/ditto`:
-  newer operators return the app with the provider; 0.18.x → the 500 above.
+  newer operators return the app with the provider; 0.18.1 to 1.0.0-experimental.4 → the 500 above.
 - [ ] `providers add … anon --anonymous --shared-token "$(openssl rand -hex 16)"` (same).
 - [ ] `providers delete dittosh-check-app dittosh-hook -y` sends `DELETE` (the
   spec's `POST …/provider/{name}` answers 405); with no providers → exit 1
@@ -98,7 +98,7 @@ http://localhost:8080/healthz` → `200`) before trusting it.
 - [ ] `replications create dittosh-check-app dittosh-check-repl --connection big-peer-2.example.invalid:4040 --query cars=true`
   → the object; `replications get …` shows it.
 - [ ] `replications update … --query "cars=color = 'red'"` (PATCH) and
-  `replace … --body '{"connections":[]}'` (PUT): newer operators apply them; 0.18.x → the 500.
+  `replace … --body '{"connections":[]}'` (PUT): newer operators apply them; 0.18.1 to 1.0.0-experimental.4 → the 500.
 - [ ] `replications update …` with no flags → exit 2.
 
 ## 7. Data bridges

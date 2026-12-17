@@ -5,6 +5,7 @@ import { readDotEnv } from "../server/config.js";
 import { isDiagnosticCommand, recordLastError, startStderrTail } from "../support/last-error.js";
 import { makeRedactor, redactArgv, secretEnvValues } from "../support/redact.js";
 import { rewriteDefaultSubcommand } from "./default-command.js";
+import { registerClusterGroup } from "./groups/cluster.js";
 import { configureDoctorCommand } from "./groups/doctor.js";
 import { openSession, registerDqlGroup } from "./groups/dql/index.js";
 import { registerOperatorGroup } from "./groups/operator/index.js";
@@ -47,6 +48,7 @@ registerDqlGroup(dql);
 const server = program.command("server");
 registerServerGroup(server);
 registerOperatorGroup(program.command("operator"));
+registerClusterGroup(program.command("cluster"));
 
 const skills = program.command("skills");
 registerSkillsGroup(skills);
