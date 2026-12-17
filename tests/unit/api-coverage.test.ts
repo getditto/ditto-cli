@@ -17,21 +17,21 @@ const ROOT = path.resolve(import.meta.dirname, "../..");
  * `notServed`: documented, but Ditto Server has no such route (checked live);
  * the reason names the command that covers the operation and the docs issue.
  */
-type Mapping = { cmd: string } | { pending: "C" | "D" } | { notServed: string };
+type Mapping = { cmd: string } | { pending: "D" } | { notServed: string };
 
 const OP = "/namespace/{namespace}/bigPeer/{big_peer_name}/app";
 const COVERAGE: Record<string, Mapping> = {
   // Ditto Server spec (served under /api/v4)
   "POST /api/v4/store/execute": { cmd: "server execute" },
   "POST /api/v4/sync/remote_execute": { cmd: "server remote-execute" },
-  "POST /api/v4/store/find": { pending: "C" },
-  "POST /api/v4/store/findbyid": { pending: "C" },
-  "POST /api/v4/store/count": { pending: "C" },
-  "POST /api/v4/store/write": { pending: "C" },
+  "POST /api/v4/store/find": { cmd: "server legacy find" },
+  "POST /api/v4/store/findbyid": { cmd: "server legacy findbyid" },
+  "POST /api/v4/store/count": { cmd: "server legacy count" }, // the CLI sends v3, like the portal; v4 answers the same
+  "POST /api/v4/store/write": { cmd: "server legacy write" },
   // Ditto Server, portal/docs only
   "POST /api/v5/store/execute": { cmd: "server execute" },
   "POST /api/v5/sync/remote_execute": { cmd: "server remote-execute" },
-  "POST /api/v3/store/count": { pending: "C" },
+  "POST /api/v3/store/count": { cmd: "server legacy count" },
   "POST /api/v4/attachments/upload": { cmd: "server attachment upload" },
   "GET /api/v4/attachments/{id}": { cmd: "server attachment get" },
   "POST /api/v5/attachments/upload": { cmd: "server attachment upload" },
@@ -145,6 +145,6 @@ describe("public HTTP API coverage", () => {
     for (const m of Object.values(COVERAGE)) {
       if ("pending" in m) pending[m.pending] = (pending[m.pending] ?? 0) + 1;
     }
-    expect(pending).toEqual({ C: 5, D: 22 });
+    expect(pending).toEqual({ D: 22 });
   });
 });

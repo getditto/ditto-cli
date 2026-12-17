@@ -5,6 +5,7 @@ import { registerAttachmentCommands } from "./attachments.js";
 import type { ServerDeps } from "./common.js";
 import { addServerOpts } from "./common.js";
 import { collectServerDoctorChecks } from "./doctor.js";
+import { registerLegacyCommands } from "./legacy.js";
 import { registerLoginCommand } from "./login.js";
 import { registerRbacCommands } from "./rbac.js";
 import { registerRevocationCommands } from "./revocations.js";
@@ -42,10 +43,8 @@ Endpoints covered (public docs + portal client):
   webhook-secrets           auth webhook HMAC secrets
   revocations               revoke peer certificates by identity filter (permanent)
   login                     exchange your app's auth token for an HTTP token (JWT)
+  legacy                    pre-DQL store API: find/findbyid/count/write (prefer execute)
   doctor                    validate URL + API key (or token) before scripting
-
-(The legacy pre-DQL store API — find/findbyid/count/write — is deliberately
-not supported; 'server execute' runs full DQL, including INSERT/UPDATE/DELETE.)
 
 Exit codes: 0 ok · 1 query/API error · 2 usage · 3 config/auth/connection.`;
 
@@ -63,6 +62,7 @@ export function registerServerGroup(server: Command, deps: ServerDeps = {}): voi
   registerWebhookCommands(server, deps);
   registerRevocationCommands(server, deps);
   registerLoginCommand(server, deps);
+  registerLegacyCommands(server, deps);
 
   addServerOpts(
     server

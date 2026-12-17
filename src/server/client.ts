@@ -92,6 +92,64 @@ export interface WebhookSecret {
   rotated?: string;
 }
 
+// ---- Legacy (pre-DQL) store API: specs/ditto-server.openapi.json ----------
+
+/** One document from the legacy find/findbyid endpoints. */
+export interface LegacyDocument {
+  id: unknown;
+  fields: Record<string, unknown>;
+}
+
+export interface LegacySort {
+  property: string;
+  direction: "asc" | "desc";
+}
+
+/** FindRequest minus `collection`/`query` (the server rejects unknown fields). */
+export interface LegacyFindOptions {
+  args?: Record<string, unknown>;
+  sort?: LegacySort[];
+  limit?: number;
+  offset?: number;
+  describe?: boolean;
+  serializedAs?: "latestValues" | "latestValuesAndTypes";
+  formatAttachment?: boolean;
+}
+
+export interface LegacyFindResponse {
+  documents: LegacyDocument[];
+  txnId?: number;
+}
+
+/** A missing document answers `{txnId}` alone (no id/fields). */
+export interface LegacyFindByIdResponse {
+  id?: unknown;
+  fields?: Record<string, unknown>;
+  txnId?: number;
+}
+
+export interface LegacyCountResponse {
+  count: number;
+  txnId?: number;
+}
+
+/** WriteCommand (update | upsert | remove), sent as-is. */
+export type LegacyWriteCommand = Record<string, unknown> & {
+  method: "update" | "upsert" | "remove";
+  collection: string;
+};
+
+/** WriteCommandResult: transactionId plus per-method counters. */
+export type LegacyWriteResult = Record<string, unknown> & {
+  method?: string;
+  transactionId?: number;
+};
+
+export interface LegacyReadOptions {
+  txnId?: number;
+  timeoutMs?: number;
+}
+
 export class PortalClient {
   private readonly http: HttpCore;
 
@@ -144,6 +202,15 @@ export class PortalClient {
     }
     if (code === "ADMIN_GATE_UNAVAILABLE") {
       return "the deployment cannot verify an administrator for role/user management (server configuration, not your key)";
+    }
+    // The legacy query language has no :name placeholders (verified live on
+    // SaaS and Big Peer 1.59): the parser fails at the colon.
+    if (
+      status === 400 &&
+      /^\/api\/v[34]\/store\/(find|findbyid|count|write)$/.test(path) &&
+      /Error while parsing: `[^`]*:\w/.test(body)
+    ) {
+      return "legacy queries reference arguments as $args.name, not :name";
     }
     // Older Big Peers (e.g. 1.59 self-managed) have no route at all: empty 404.
     if (status === 404 && !body.trim()) {
@@ -226,6 +293,96 @@ export class PortalClient {
       (o) => Array.isArray(o.result) || o.error !== undefined,
     );
     return obj as RemoteExecuteResponse;
+  }
+
+  // ---- Legacy store API (v4 find/findbyid/write, v3 count, as the portal sends) ----
+
+  /** POST /api/v4/store/find. Fails closed unless `documents` is an array of {id, fields}. */
+  async legacyFind(
+    collection: string,
+    query: string,
+    opts: LegacyFindOptions = {},
+    read: LegacyReadOptions = {},
+  ): Promise<LegacyFindResponse> {
+    const { status, data } = await this.request("POST", "/api/v4/store/find", {
+      body: { collection, query, ...opts },
+      txnId: read.txnId,
+      timeoutMs: read.timeoutMs,
+    });
+    const obj = this.http.assertResponseShape(
+      status,
+      data,
+      "a find response ({documents: [{id, fields}]})",
+      (o) => Array.isArray(o.documents) && o.documents.every(isLegacyDocument),
+    );
+    return obj as unknown as LegacyFindResponse;
+  }
+
+  /** POST /api/v4/store/findbyid. `{txnId}` alone means no such document. */
+  async legacyFindById(
+    collection: string,
+    id: unknown,
+    opts: Pick<LegacyFindOptions, "serializedAs" | "formatAttachment"> = {},
+    read: LegacyReadOptions = {},
+  ): Promise<LegacyFindByIdResponse> {
+    const { status, data } = await this.request("POST", "/api/v4/store/findbyid", {
+      body: { collection, id, ...opts },
+      txnId: read.txnId,
+      timeoutMs: read.timeoutMs,
+    });
+    // Portal's isLegacyFindByIdResponse: txnId always; fields only with an id.
+    const obj = this.http.assertResponseShape(
+      status,
+      data,
+      "a findbyid response ({txnId} or {id, fields, txnId})",
+      (o) => "txnId" in o && (!("fields" in o) || isLegacyDocument(o)),
+    );
+    return obj as LegacyFindByIdResponse;
+  }
+
+  /** POST /api/v3/store/count (v3, as the portal sends it). */
+  async legacyCount(
+    collection: string,
+    query: string,
+    args?: Record<string, unknown>,
+    read: LegacyReadOptions = {},
+  ): Promise<LegacyCountResponse> {
+    const { status, data } = await this.request("POST", "/api/v3/store/count", {
+      body: { collection, query, ...(args ? { args } : {}) },
+      txnId: read.txnId,
+      timeoutMs: read.timeoutMs,
+    });
+    const obj = this.http.assertResponseShape(
+      status,
+      data,
+      "a count response ({count, txnId})",
+      (o) => typeof o.count === "number" && Number.isFinite(o.count),
+    );
+    return obj as unknown as LegacyCountResponse;
+  }
+
+  /**
+   * POST /api/v4/store/write. The server runs the commands in order, each in
+   * its own transaction, and stops at the first failure: earlier commands stay
+   * committed (verified live), so a batch is NOT atomic.
+   */
+  async legacyWrite(
+    commands: LegacyWriteCommand[],
+    opts: { timeoutMs?: number } = {},
+  ): Promise<LegacyWriteResult[]> {
+    const { status, data } = await this.request("POST", "/api/v4/store/write", {
+      body: { commands },
+      timeoutMs: opts.timeoutMs,
+    });
+    const obj = this.http.assertResponseShape(
+      status,
+      data,
+      "a write response ({results: [...]})",
+      (o) =>
+        Array.isArray(o.results) &&
+        o.results.every((r) => typeof r === "object" && r !== null && !Array.isArray(r)),
+    );
+    return obj.results as LegacyWriteResult[];
   }
 
   // ---- Attachments (v5 per the docs; v4 as the portal sends) ---------------
@@ -447,4 +604,11 @@ export class PortalClient {
     });
     HttpCore.assertNoErrorBody(status, data);
   }
+}
+
+/** A legacy `Document`: an object with an `id` and a `fields` object. */
+function isLegacyDocument(d: unknown): boolean {
+  if (typeof d !== "object" || d === null || Array.isArray(d)) return false;
+  const o = d as Record<string, unknown>;
+  return "id" in o && typeof o.fields === "object" && o.fields !== null && !Array.isArray(o.fields);
 }

@@ -2,11 +2,9 @@
 
 Checklist for the `server` group: DQL over HTTP against Ditto Server
 (execute / remote-execute), attachments, RBAC (roles/users), webhook secrets,
-revocations, JWT login (`server login`, `--token`), and the config resolution
-contract (flags > shell env > cwd `.env`).
-
-The legacy pre-DQL store API (find/findbyid/count/write) is deliberately not
-supported — `server execute` covers it all with full DQL.
+revocations, JWT login (`server login`, `--token`), the legacy pre-DQL store
+API (`server legacy`), and the config resolution contract (flags > shell env >
+cwd `.env`).
 
 Every command is copy-pasteable once the config exists. Run top to bottom;
 check off what passes. Note anything off (wrong exit codes, noise on stdout)
@@ -420,3 +418,65 @@ auth URL defaults to its origin (`--auth-url` overrides). Nothing is saved.
   `<config dir>/last-error.json` shows `[redacted]` for the value, and
   `dittosh doctor --report` lists `DITTOSH_SERVER_TOKEN` /
   `DITTOSH_SERVER_APP_TOKEN` as `set (value hidden)`.
+
+## 11. Legacy store API (`server legacy`)
+
+`POST /api/v4/store/{find,findbyid,write}` and `POST /api/v3/store/count`, as
+the portal sends them. For apps and scripts still written against the pre-DQL
+API; new work should use `server execute`. Queries are the legacy query
+language: arguments are `$args.name`, **not** `:name`. Use a scratch
+collection; the last step removes everything in it.
+
+- [ ] **Upsert, then find**
+  ```bash
+  dittosh server legacy write --upsert dittosh_scratch --id c1 --value '{"make":"Ford","year":2020}'
+  dittosh server legacy write --upsert dittosh_scratch --id '{"a":1}' \
+    --value '{"make":"Kia","year":2010,"views":0}' --type views=counter
+  dittosh server legacy find dittosh_scratch --sort year:desc
+  ```
+  Expect: one result row per write (`method`, `transactionId`); find shows two
+  rows, `_id` first (the second `_id` is the object `{"a":1}`), and
+  `(txnId N)` on stderr.
+
+- [ ] **Arguments: `$args` works, `:name` is rejected**
+  ```bash
+  dittosh server legacy find dittosh_scratch 'make == $args.m' -p m=Ford
+  dittosh server legacy find dittosh_scratch 'make == :m' -p m=Ford; echo "exit: $?"
+  ```
+  Expect: one row; then `HTTP 400 … Invalid query: ParseError … — legacy
+  queries reference arguments as $args.name, not :name`, exit 1.
+
+- [ ] **findbyid and count**
+  ```bash
+  dittosh server legacy findbyid dittosh_scratch '{"a":1}' --types
+  dittosh server legacy findbyid dittosh_scratch nope; echo "exit: $?"
+  dittosh server legacy count dittosh_scratch
+  ```
+  Expect: the Kia row with `{"register": {"value": …}}` / `{"counter": …}`
+  per field; `No document with id "nope" …`, exit 1; `2`.
+
+- [ ] **Update, read back through DQL**
+  ```bash
+  dittosh server legacy write --update dittosh_scratch --query 'make == $args.m' -p m=Kia \
+    --set color='"blue"' --increment views=2
+  dittosh server execute "SELECT * FROM dittosh_scratch WHERE make = 'Kia'"
+  ```
+  Expect: `updated: 1, error: 0`; the DQL row has `color: "blue"`, `views: 2`.
+
+- [ ] **A batch is not atomic**
+  ```bash
+  echo '[{"method":"upsert","collection":"dittosh_scratch","id":"a1","value":{"x":1}},
+         {"method":"update","collection":"dittosh_scratch","query":"((","commands":[{"method":"set","path":"y","value":1}]}]' |
+    dittosh server legacy write --commands -; echo "exit: $?"
+  dittosh server legacy findbyid dittosh_scratch a1
+  ```
+  Expect: `HTTP 400 … Invalid query`, the "not atomic" warning, exit 1; the
+  upsert before the failing command **was** committed (`a1` exists).
+
+- [ ] **Remove confirms; clean up**
+  ```bash
+  dittosh server legacy write --remove dittosh_scratch --query true < /dev/null; echo "exit: $?"
+  dittosh server legacy write --remove dittosh_scratch --query true -y
+  dittosh server legacy count dittosh_scratch
+  ```
+  Expect: exit 2 (`pass -y/--yes`), nothing removed; then `deleted: 3`; `0`.

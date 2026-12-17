@@ -1008,3 +1008,162 @@ describe("e2e: dittosh server Phase B (login, --token)", () => {
     }
   });
 });
+
+describe("e2e: dittosh server Phase C (legacy find/findbyid/count/write)", () => {
+  function legacyResponder(req: CapturedRequest, res: http.ServerResponse) {
+    const json = (status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    const body = req.body ? (JSON.parse(req.body) as Record<string, unknown>) : {};
+    if (req.url.endsWith("/api/v4/store/find")) {
+      if (String(body.query).includes(":")) {
+        json(400, { message: 'Invalid query: `ParseError("Error while parsing: `== :m`")`' });
+        return;
+      }
+      json(200, { documents: [{ id: "c1", fields: { make: "Ford" } }], txnId: 31 });
+      return;
+    }
+    if (req.url.endsWith("/api/v4/store/findbyid")) {
+      json(
+        200,
+        body.id === "c1" ? { id: "c1", fields: { make: "Ford" }, txnId: 31 } : { txnId: 31 },
+      );
+      return;
+    }
+    if (req.url.endsWith("/api/v3/store/count")) {
+      json(200, { count: 1, txnId: 31 });
+      return;
+    }
+    if (req.url.endsWith("/api/v4/store/write")) {
+      const commands = body.commands as { method: string }[];
+      json(200, {
+        results: commands.map((c, i) => ({ method: c.method, transactionId: 40 + i })),
+      });
+      return;
+    }
+    defaultResponder(req, res);
+  }
+
+  async function withLegacy(fn: () => Promise<void>) {
+    responder = legacyResponder;
+    try {
+      await fn();
+    } finally {
+      responder = defaultResponder;
+    }
+  }
+
+  it("find: rows on stdout, txnId on stderr, --txn-id header", () =>
+    withLegacy(async () => {
+      const r = await cli(["server", "legacy", "find", "cars", "--txn-id", "30", "--sort", "make"]);
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual([{ _id: "c1", make: "Ford" }]);
+      expect(r.stderr).toContain("(txnId 31)");
+      const req = requests.at(-1)!;
+      expect(req.url).toBe("/app-id/api/v4/store/find");
+      expect(req.txnId).toBe("30");
+      expect(JSON.parse(req.body)).toEqual({
+        collection: "cars",
+        query: "true",
+        sort: [{ property: "make", direction: "asc" }],
+      });
+    }));
+
+  it("find with :name → exit 1 and the $args hint", () =>
+    withLegacy(async () => {
+      const r = await cli(["server", "legacy", "find", "cars", "make == :m", "-p", "m=Ford"]);
+      expect(r.exitCode).toBe(1);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).toContain("$args.name, not :name");
+    }));
+
+  it("findbyid: found → row; missing → exit 1", () =>
+    withLegacy(async () => {
+      const found = await cli(["server", "legacy", "findbyid", "cars", "c1"]);
+      expect(found.exitCode).toBe(0);
+      expect(JSON.parse(found.stdout)).toEqual([{ _id: "c1", make: "Ford" }]);
+      const missing = await cli(["server", "legacy", "findbyid", "cars", "zz"]);
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stdout).toBe("");
+      expect(missing.stderr).toContain('No document with id "zz" in cars');
+    }));
+
+  it("count (v3) with a token instead of an API key", () =>
+    withLegacy(async () => {
+      const r = await cli(["server", "legacy", "count", "cars", "--token", "e2e-token-value"], {
+        extend: false,
+        env: { DITTOSH_SERVER_URL: `http://127.0.0.1:${port}/app-id` },
+      });
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toBe("1");
+      expect(requests.at(-1)!.url).toBe("/app-id/api/v3/store/count");
+      expect(requests.at(-1)!.authorization).toBe("Bearer e2e-token-value");
+    }));
+
+  it("write --upsert --value - reads the document from stdin", () =>
+    withLegacy(async () => {
+      const r = await cli(
+        ["server", "legacy", "write", "--upsert", "cars", "--id", "c2", "--value", "-"],
+        {
+          input: '{"make":"Kia"}',
+        },
+      );
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual([{ method: "upsert", transactionId: 40 }]);
+      expect(JSON.parse(requests.at(-1)!.body)).toEqual({
+        commands: [{ method: "upsert", collection: "cars", id: "c2", value: { make: "Kia" } }],
+      });
+    }));
+
+  it("write --commands - sends the batch; a remove needs -y when piped", () =>
+    withLegacy(async () => {
+      const batch = JSON.stringify([
+        { method: "upsert", collection: "cars", id: "c3", value: { n: 1 } },
+        { method: "remove", collection: "cars", query: "n == 1" },
+      ]);
+      const before = requests.length;
+      const blocked = await cli(["server", "legacy", "write", "--commands", "-"], { input: batch });
+      expect(blocked.exitCode).toBe(2);
+      expect(blocked.stderr).toContain("-y/--yes");
+      expect(requests.length).toBe(before);
+
+      const r = await cli(["server", "legacy", "write", "--commands", "-", "-y"], { input: batch });
+      expect(r.exitCode).toBe(0);
+      expect(r.stderr).toContain("(transactionIds 40–41)");
+      expect(JSON.parse(requests.at(-1)!.body)).toEqual({ commands: JSON.parse(batch) });
+    }));
+
+  it("two stdin readers are a usage error", async () => {
+    const r = await cli(
+      [
+        "server",
+        "legacy",
+        "write",
+        "--update",
+        "c",
+        "--query",
+        "true",
+        "--set",
+        "a=1",
+        "--args",
+        "-",
+        "--commands",
+        "-",
+      ],
+      { input: "{}" },
+    );
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toMatch(/only one of --args, --commands can read stdin/);
+  });
+
+  it("help marks the group legacy; the server help lists it", async () => {
+    const legacy = await cli(["server", "legacy", "--help"]);
+    expect(legacy.exitCode).toBe(0);
+    expect(legacy.stdout).toContain("LEGACY API");
+    expect(legacy.stdout).toContain("dittosh server execute");
+    const server = await cli(["server", "--help"]);
+    expect(server.stdout).toContain("pre-DQL store API: find/findbyid/count/write");
+    expect(server.stdout).not.toContain("deliberately");
+  });
+});

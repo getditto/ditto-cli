@@ -851,6 +851,9 @@ it sends and examples:
   and authentication-webhook secrets, the same calls the portal makes.
 - \`server revocations create\` and \`list\`: cut off devices by user. A revocation
   is permanent, and it only holds once your auth webhook rejects that user too.
+- \`server legacy find\`, \`findbyid\`, \`count\`, and \`write\`: the older, pre-DQL
+  store API, for apps still written against it. Its queries name arguments
+  \`$args.name\` instead of \`:name\`. Use \`server execute\` for anything new.
 
 When you are done, remove the credentials from this terminal:
 `),
