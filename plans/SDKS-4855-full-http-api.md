@@ -29,7 +29,7 @@ setup on this machine.
 
 ## Inventory
 
-Status: ✅ shipped (M9) · 🟡 shipped, needs a change · ❌ missing.
+Status: ✅ shipped (M9) · 🟡 shipped, needs a change · ❌ missing. **Phase E (2026-12-17): no ❌ rows left.**
 
 ### Ditto Server (Big Peer), app-scoped: `{cloud-url}/{app-id}/…`
 
@@ -470,8 +470,51 @@ and an SDK device syncing through the generated `__playgroundProvider`.
 
 ### Phase E: wrap-up
 
-- [ ] Spec coverage test fully green; no ❌ rows left.
-- [ ] Release notes; `docs.ditto.live` CLI page update request.
+- [x] Spec coverage test fully green; no ❌ rows left. `api-coverage.test.ts` has no pending row (asserted: "no endpoint is pending"); `npm run specs:sync -- --check` exit 0 on 2026-12-17 (both vendored specs up to date, no new endpoints to map); the inventory tables above have no ❌ in the CLI column.
+- [x] M10 cross-cutting checklist walked for `server`, `operator`, `cluster` (results below and in the implementation plan).
+- [x] Release notes: `releases/v0.5.0.md` (minor bump: new command groups, nothing breaking; v0.4.0 shipped none of `server`/`operator`/`cluster`, so the notes cover M9 + M10); `package.json` and `package-lock.json` at 0.5.0. Not tagged or published.
+- [x] `docs.ditto.live` CLI page update request drafted, not sent: `docs/cli-docs-update.md`.
+
+**Validated (2026-12-17).** Gates by exit code: `npm run typecheck` 0, `npm run
+lint` 0, `npm test` 0 (89 files, 1,617 tests), `npm run coverage` 0 (94.3 /
+90.2 / 96.6 / 95.4), `npm run release:check` 0 ("npm install and version
+passed on darwin/arm64"; invalid fixture license, nothing published).
+`scripts/install-release.sh` 0 after `brew unlink dittosh` (a Homebrew 0.3.0
+install owned `/opt/homebrew/bin/dittosh`; `brew link dittosh` restores it once
+the npm install is removed); installed `dittosh version` reports 0.5.0, SDK
+5.3.0, stamped token expiring 2027-05-01.
+**Installed-binary smoke:** `--help` on all 3 groups and 60 commands exits 0,
+output on stdout only. `server doctor` against SaaS (repo `.env`) all green
+(config from cwd `.env`, connection, API key accepted); a piped `server execute`
+gives JSON. Default local cluster (`colima`, operator 0.18.1, `retail`):
+`kubectl -n ditto port-forward svc/ditto-operator 8080:80`, probed 5 times
+before and 3 times after (401 without a token each time, so the tunnel was
+up), stopped afterwards; `operator doctor` all green (token expiry, 3 apps),
+piped `apps list` JSON, a wrong token exit 3 with the audience hint. `cluster
+check` exit 0 for classic (all ✓; the port 8080 warning was this run's own
+port-forward) and vnext (warns: operator 0.18.1 does not fit, vNext CRDs
+missing, use a separate cluster). No key, token, or URL host printed in the
+session log (all output masked).
+**Cross-cutting audit (built CLI, `env -i`, FORCE_COLOR=1 as the baseline):**
+`operator doctor`, `server doctor`, `server execute`, and `operator apps list`
+against a dead port exit 3; usage errors in each group exit 2; escapes appear
+with FORCE_COLOR alone and vanish under `NO_COLOR`, `CI`, and `--no-color` in
+all eight scenarios; no secret passed by flag appears in stdout or stderr.
+Commands walked from commander: all 60 have a description.
+**Fixed in this phase:** (1) e2e gaps against the "every user-facing command"
+rule: `operator apps update/replace`, `api-keys list/get/delete`, `providers
+add`, all of `replications`, and `data-bridges list/get/create/delete` had
+unit coverage only; `tests/e2e/operator.test.ts` now runs them against the
+mock (generic resources, the managedFields 500 for app updates), 14 tests.
+(2) `cluster init --help` lacked its exit codes. (3) README: the exit-code
+table named only `server`; the "Planned for later milestones" section and the
+"`--no-update-check` (planned)" note were stale (M7 shipped them); `--debug`
+was missing from global flags. (4) The root `--help` and `package.json`
+descriptions did not mention Ditto Server or the operator.
+**Recorded, not changed:** `server doctor`, `operator doctor`, and `cluster
+check` print text even when piped (they are diagnostics, like `dql doctor`;
+exit codes carry the result). The `cluster/check.ts` biome `useTemplate` info
+predates this phase.
 
 ## Rough size
 

@@ -14,7 +14,7 @@ import {
  * Ditto Server (Big Peer) HTTP API client. Same block model as the main
  * tutorial. Runnable blocks touch only the scratch collection
  * `dittosh_tutorial` and run in tests/e2e/tutorial.test.ts against a mock
- * Ditto Server; every `dittosh server` line in any block is
+ * Ditto Server; every `dittosh server|operator|cluster` line in any block is
  * checked against the real command tree in tests/unit/tutorial-server.test.ts.
  */
 
@@ -509,16 +509,19 @@ before it stay applied. \`--remove\` asks first.
       title: "Point dittosh server at your own Big Peer",
       blocks: [
         text(`
-Everything above works against a Big Peer you run yourself. Point
-\`DITTOSH_SERVER_URL\` at its HTTP address, with the app ID as the last path
-segment, and use an API key created for that app. Plain \`http://\` is
-accepted only for loopback addresses, such as a port-forward:
+Everything above works against a Big Peer you run yourself. On a self-managed
+cluster, \`dittosh operator\` creates the app and an API key, and \`--server-env\`
+prints the two lines \`dittosh server\` needs:
 `),
         shManual(`
-export DITTOSH_SERVER_URL=http://localhost:8080/<app-id>
-printf 'API key (hidden): '; read -rs DITTOSH_SERVER_API_KEY; echo
-export DITTOSH_SERVER_API_KEY
+dittosh operator api-keys create my-app tutorial --write all --server-env >> .env
 dittosh server doctor
+`),
+        text(`
+To try this on a laptop, \`dittosh cluster init --profile classic\` writes a
+complete local setup (Kubernetes manifests and a \`.env\`) and prints the commands
+to run. It installs nothing itself. See \`dittosh cluster --help\` and
+\`docs/local-cluster.md\` in the CLI repository.
 `),
       ],
     },

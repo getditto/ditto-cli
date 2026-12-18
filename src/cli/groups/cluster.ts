@@ -128,6 +128,7 @@ Writes (refuses an existing non-empty directory without --force):
   README.md             the same steps as printed
 
 The raw API key and shared token are only in .env; nothing secret is printed.
+Exit codes: 0 written · 2 usage (bad flag, directory not empty without --force).
 
 Example:
   dittosh cluster init --profile classic --context colima-dittosh

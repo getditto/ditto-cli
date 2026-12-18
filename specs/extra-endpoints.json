@@ -22,5 +22,8 @@
     { "method": "POST", "path": "/api/v4/auth/revocations", "source": "docs cloud/revocations" },
     { "method": "GET", "path": "/api/v4/auth/revocations", "source": "docs cloud/revocations" },
     { "method": "POST", "path": "/_ditto/auth/http_login", "source": "portal rpcClient rpcLogin; docs cloud/http-api/auth-and-params" }
+  ],
+  "operator": [
+    { "method": "DELETE", "path": "/namespace/{namespace}/bigPeer/{big_peer_name}/app/{app_name}/provider/{provider_name}", "source": "portal operatorClient deleteProvider (the spec uses POST)" }
   ]
 }

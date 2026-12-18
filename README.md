@@ -350,9 +350,9 @@ dittosh dql --advise --apply -y "SELECT …"  # apply them
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 1 | query/DQL error · Ditto Server API error · request timeout (`server`) |
+| 1 | query/DQL error · Ditto Server or Operator API error · request timeout (`server`, `operator`) |
 | 2 | usage error (bad flags, missing file, ambiguous dataset query, destructive command piped without `-y`, …) |
-| 3 | platform/token/data-dir problem (unsupported OS/arch, expired license, unwritable dir) · server config missing/invalid, auth rejected, or unreachable (`server`) |
+| 3 | platform/token/data-dir problem (unsupported OS/arch, expired license, unwritable dir) · server or operator config missing/invalid, auth rejected, or unreachable (`server`, `operator`) · a failed `cluster check` |
 | 4 | data directory locked by another process |
 
 ## REPL

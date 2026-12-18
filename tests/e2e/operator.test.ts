@@ -30,6 +30,10 @@ let server: http.Server;
 let port: number;
 let requests: Req[];
 let apps: Map<string, { name: string; appId: string; authProviders: null }>;
+/** apiKey / bigPeerReplication / dataBridge resources, keyed "<app>/<sub>/<name>". */
+let resources: Map<string, Record<string, unknown>>;
+const MANAGED_FIELDS_500 =
+  "Kubernetes error: ApiError: metadata.managedFields must be nil (Status { code: 500 })";
 
 function respond(req: Req, res: http.ServerResponse) {
   const text = (status: number, body: string) => {
@@ -70,14 +74,52 @@ function respond(req: Req, res: http.ServerResponse) {
       res.writeHead(200);
       return res.end();
     }
+    // Operators 0.18.1 through 1.0.0-experimental.4 fail every update this way.
+    if (req.method === "PATCH" || req.method === "PUT") return text(500, MANAGED_FIELDS_500);
   }
-  if (sub === "apiKey" && req.method === "POST") return text(200, RAW_KEY);
+  if (sub === "apiKey" && req.method === "POST") {
+    const body = JSON.parse(req.body) as Record<string, unknown>;
+    resources.set(`${app}/apiKey/${body.name}`, body);
+    return text(200, RAW_KEY);
+  }
+  if (sub === "provider" && !name && req.method === "POST") {
+    if (!found) return text(404, "app not found");
+    const body = JSON.parse(req.body) as { name: string; config: unknown };
+    return json(200, { ...found, authProviders: { [body.name]: body.config } });
+  }
   if (sub === "provider" && name && req.method === "DELETE") {
     return text(404, "app doesn't have configured auth providers");
   }
   if (sub === "provider" && name) {
     res.writeHead(405);
     return res.end();
+  }
+  if (sub === "apiKey" || sub === "bigPeerReplication" || sub === "dataBridge") {
+    const prefix = `${app}/${sub}/`;
+    if (!name && req.method === "GET") {
+      const data = [...resources].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
+      return json(200, { meta: { page: 1, size: data.length, totalPages: 1 }, data });
+    }
+    if (!name && req.method === "POST") {
+      const body = JSON.parse(req.body) as Record<string, unknown>;
+      const stored = sub === "dataBridge" ? { ...body, status: { topic: "t" } } : body;
+      resources.set(prefix + String(body.name), stored);
+      return json(sub === "dataBridge" ? 201 : 200, stored);
+    }
+    const key = prefix + name;
+    const r = resources.get(key);
+    if (!r) return text(404, `${sub} not found`);
+    if (req.method === "GET") return json(200, r);
+    if (req.method === "PATCH" || req.method === "PUT") {
+      const updated = { ...(req.method === "PATCH" ? r : {}), ...JSON.parse(req.body), name };
+      resources.set(key, updated);
+      return json(200, updated);
+    }
+    if (req.method === "DELETE") {
+      resources.delete(key);
+      res.writeHead(200);
+      return res.end();
+    }
   }
   return text(404, "not found");
 }
@@ -108,6 +150,7 @@ afterAll(async () => {
 beforeEach(() => {
   requests = [];
   apps = new Map([["shop", { name: "shop", appId: APP_ID, authProviders: null }]]);
+  resources = new Map();
 });
 
 function cli(
@@ -221,6 +264,129 @@ describe("e2e: dittosh operator", () => {
     expect(r.exitCode).toBe(1);
     expect(requests.at(-1)!.method).toBe("DELETE");
     expect(r.stderr).toContain("app doesn't have configured auth providers");
+  });
+
+  it("apps update/replace send PATCH/PUT; the operator's update bug gets its hint", async () => {
+    for (const [verb, method] of [
+      ["update", "PATCH"],
+      ["replace", "PUT"],
+    ] as const) {
+      const r = await cli([
+        "apps",
+        verb,
+        "shop",
+        "--auth-providers",
+        '{"hook":{"tokenWebhook":{"url":"http://hook"}}}',
+      ]);
+      expect(r.exitCode).toBe(1);
+      const req = requests.at(-1)!;
+      expect(req.method).toBe(method);
+      expect(JSON.parse(req.body)).toEqual({
+        authProviders: { hook: { tokenWebhook: { url: "http://hook" } } },
+      });
+      expect(r.stderr).toContain("cannot update an existing resource");
+      expect(r.stdout).toBe("");
+    }
+  });
+
+  it("api-keys create → list → get → delete; the key value is never listed", async () => {
+    expect((await cli(["api-keys", "create", "shop", "ci"])).exitCode).toBe(0);
+    const l = await cli(["api-keys", "list", "shop", "--format", "json"]);
+    expect(l.exitCode).toBe(0);
+    expect(JSON.parse(l.stdout)).toEqual([expect.objectContaining({ name: "ci" })]);
+    expect(l.stdout).not.toContain(RAW_KEY);
+    const g = await cli(["api-keys", "get", "shop", "ci"]);
+    expect(g.exitCode).toBe(0);
+    expect(JSON.parse(g.stdout)).toMatchObject({ name: "ci" });
+    expect(requests.at(-1)!.url).toBe("/namespace/ditto/bigPeer/retail/app/shop/apiKey/ci");
+
+    expect((await cli(["api-keys", "delete", "shop", "ci"])).exitCode).toBe(2);
+    expect(requests.at(-1)!.method).toBe("GET");
+    const d = await cli(["api-keys", "delete", "shop", "ci", "-y"]);
+    expect(d.exitCode).toBe(0);
+    expect(requests.at(-1)!.method).toBe("DELETE");
+    expect((await cli(["api-keys", "get", "shop", "ci"])).exitCode).toBe(1);
+  });
+
+  it("providers add posts {name, config} in the tagged wire form", async () => {
+    const r = await cli(["providers", "add", "shop", "hook", "--webhook-url", "http://hook"]);
+    expect(r.exitCode).toBe(0);
+    const req = requests.at(-1)!;
+    expect(req.method).toBe("POST");
+    expect(req.url).toBe("/namespace/ditto/bigPeer/retail/app/shop/provider");
+    expect(JSON.parse(req.body)).toEqual({
+      name: "hook",
+      config: { tokenWebhook: { url: "http://hook" } },
+    });
+    expect(JSON.parse(r.stdout).authProviders).toHaveProperty("hook");
+  });
+
+  it("replications create → get → update → replace → delete", async () => {
+    const c = await cli([
+      "replications",
+      "create",
+      "shop",
+      "to-edge",
+      "--connection",
+      "bp2.ditto.svc:4040",
+      "--query",
+      "cars=true",
+    ]);
+    expect(c.exitCode).toBe(0);
+    expect(JSON.parse(requests.at(-1)!.body)).toEqual({
+      name: "to-edge",
+      connections: ["bp2.ditto.svc:4040"],
+      queriesByCollection: { cars: ["true"] },
+    });
+    const g = await cli(["replications", "get", "shop", "to-edge"]);
+    expect(g.exitCode).toBe(0);
+    expect(JSON.parse(g.stdout)).toMatchObject({ name: "to-edge" });
+
+    const u = await cli(["replications", "update", "shop", "to-edge", "--query", "bikes=true"]);
+    expect(u.exitCode).toBe(0);
+    expect(requests.at(-1)!.method).toBe("PATCH");
+    const p = await cli([
+      "replications",
+      "replace",
+      "shop",
+      "to-edge",
+      "--connection",
+      "bp3.ditto.svc:4040",
+      "--query",
+      "cars=true",
+    ]);
+    expect(p.exitCode).toBe(0);
+    expect(requests.at(-1)!.method).toBe("PUT");
+    expect(JSON.parse(p.stdout)).toMatchObject({ connections: ["bp3.ditto.svc:4040"] });
+
+    expect((await cli(["replications", "delete", "shop", "to-edge"])).exitCode).toBe(2);
+    const d = await cli(["replications", "delete", "shop", "to-edge", "-y"]);
+    expect(d.exitCode).toBe(0);
+    expect(d.stderr).toContain('Replication "to-edge" deleted');
+  });
+
+  it("data-bridges create → list → get → delete; bad --partitions is a usage error", async () => {
+    const bad = await cli(["data-bridges", "create", "shop", "orders", "--partitions", "5000"]);
+    expect(bad.exitCode).toBe(2);
+    expect(requests).toHaveLength(0);
+
+    const c = await cli(["data-bridges", "create", "shop", "orders", "--source", "orders=true"]);
+    expect(c.exitCode).toBe(0);
+    expect(JSON.parse(requests.at(-1)!.body)).toEqual({
+      name: "orders",
+      bridge: { kafka: { source: [{ collection: "orders", query: "true" }] } },
+    });
+    const l = await cli(["data-bridges", "list", "shop", "--format", "json"]);
+    expect(l.exitCode).toBe(0);
+    expect(JSON.parse(l.stdout)).toEqual([expect.objectContaining({ name: "orders" })]);
+    const g = await cli(["data-bridges", "get", "shop", "orders"]);
+    expect(g.exitCode).toBe(0);
+    expect(JSON.parse(g.stdout).status).toEqual({ topic: "t" });
+
+    expect((await cli(["data-bridges", "delete", "shop", "orders"])).exitCode).toBe(2);
+    const d = await cli(["data-bridges", "delete", "shop", "orders", "-y"]);
+    expect(d.exitCode).toBe(0);
+    expect(requests.at(-1)!.method).toBe("DELETE");
   });
 
   it("a non-loopback http:// URL is refused (exit 3)", async () => {
