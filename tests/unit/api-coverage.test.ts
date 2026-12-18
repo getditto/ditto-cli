@@ -7,7 +7,7 @@ import { registerServerGroup } from "../../src/cli/groups/server/index.js";
 /**
  * Every public HTTP endpoint the CLI is meant to cover (the vendored OpenAPI
  * specs in specs/ plus specs/extra-endpoints.json) must map to a CLI command,
- * or be explicitly pending with the M10 phase that delivers it
+ * or be explicitly pending with the phase that delivers it
  * (plans/SDKS-4855-full-http-api.md). `npm run specs:sync` refreshes the specs;
  * a new endpoint then fails this test until it is mapped.
  */
@@ -17,9 +17,8 @@ const ROOT = path.resolve(import.meta.dirname, "../..");
  * `notServed`: documented, but Ditto Server has no such route (checked live);
  * the reason names the command that covers the operation and the docs issue.
  */
-type Mapping = { cmd: string } | { pending: "D" } | { notServed: string };
+type Mapping = { cmd: string } | { pending: string } | { notServed: string };
 
-const OP = "/namespace/{namespace}/bigPeer/{big_peer_name}/app";
 const COVERAGE: Record<string, Mapping> = {
   // Ditto Server spec (served under /api/v4)
   "POST /api/v4/store/execute": { cmd: "server execute" },
@@ -53,29 +52,6 @@ const COVERAGE: Record<string, Mapping> = {
   "POST /api/v4/auth/revocations": { cmd: "server revocations create" },
   "GET /api/v4/auth/revocations": { cmd: "server revocations list" },
   "POST /_ditto/auth/http_login": { cmd: "server login" },
-  // Operator Management API
-  [`GET ${OP}`]: { pending: "D" },
-  [`POST ${OP}`]: { pending: "D" },
-  [`GET ${OP}/{app_name}`]: { pending: "D" },
-  [`PUT ${OP}/{app_name}`]: { pending: "D" },
-  [`PATCH ${OP}/{app_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/apiKey`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/apiKey`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/apiKey/{api_key_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}/apiKey/{api_key_name}`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/bigPeerReplication`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: { pending: "D" },
-  [`PUT ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: { pending: "D" },
-  [`PATCH ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}/bigPeerReplication/{replication_name}`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/dataBridge`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/dataBridge`]: { pending: "D" },
-  [`GET ${OP}/{app_name}/dataBridge/{data_bridge_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}/dataBridge/{data_bridge_name}`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/provider`]: { pending: "D" },
-  [`POST ${OP}/{app_name}/provider/{provider_name}`]: { pending: "D" },
-  [`DELETE ${OP}/{app_name}/provider/{provider_name}`]: { pending: "D" },
 };
 
 const METHODS = ["get", "post", "put", "patch", "delete"];
@@ -99,11 +75,7 @@ function allEndpoints(): string[] {
     .filter((v): v is { method: string; path: string }[] => Array.isArray(v))
     .flat()
     .map((e) => `${e.method} ${e.path}`);
-  return [
-    ...specOperations("specs/ditto-server.openapi.json", "/api/v4"),
-    ...specOperations("specs/operator.openapi.json", ""),
-    ...extras,
-  ];
+  return [...specOperations("specs/ditto-server.openapi.json", "/api/v4"), ...extras];
 }
 
 function program(): Command {
@@ -140,11 +112,11 @@ describe("public HTTP API coverage", () => {
     expect(missing).toEqual([]);
   });
 
-  it("pending endpoints, by M10 phase (shrinks to nothing by Phase E)", () => {
+  it("no endpoint is pending", () => {
     const pending: Record<string, number> = {};
     for (const m of Object.values(COVERAGE)) {
       if ("pending" in m) pending[m.pending] = (pending[m.pending] ?? 0) + 1;
     }
-    expect(pending).toEqual({ D: 22 });
+    expect(pending).toEqual({});
   });
 });

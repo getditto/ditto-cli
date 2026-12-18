@@ -338,18 +338,42 @@ describe("RBAC error contract (cloud-services PORT-1016)", () => {
     expect(gate.message).toContain("(ADMIN_GATE_UNAVAILABLE) — the deployment cannot verify");
   });
 
-  it("an empty-body 404 on a role/user write means RBAC is not enabled", async () => {
+  it("an empty-body 404 on a role/user create or update means RBAC is not enabled", async () => {
     for (const call of [
       (c: PortalClient) => c.createRole({ name: "x" }),
-      (c: PortalClient) => c.deleteRole("x"),
       (c: PortalClient) => c.setUserRoles("u1", ["x"]),
-      (c: PortalClient) => c.deleteUser("u1"),
     ]) {
       const err = await failure(call, { status: 404, text: "" });
       expect(err.message).toBe(
         "HTTP 404 from Ditto Server — role/user management is not enabled for this app on this deployment",
       );
     }
+  });
+
+  it("an empty-body 404 on a delete says deletes aren't served and gives the workaround", async () => {
+    const role = await failure((c) => c.deleteRole("x"), { status: 404, text: "" });
+    expect(role.message).toContain("does not serve role deletes");
+    expect(role.message).toContain("server roles create <name> --permissions none");
+    const user = await failure((c) => c.deleteUser("u1"), { status: 404, text: "" });
+    expect(user.message).toContain("does not serve user deletes");
+    expect(user.message).toContain("server users set-roles <user-id>");
+  });
+
+  it("permissions_invalid on role create explains the _id-only rule", async () => {
+    const err = await failure(
+      (c) => c.createRole({ name: "x", collectionPermissions: { c: { read: ["tier = 'a'"] } } }),
+      {
+        status: 400,
+        text: "Invalid request body provided: doc: Validation error: permissions_invalid [{…}]",
+      },
+    );
+    expect(err.exitCode).toBe(1);
+    expect(err.message).toContain("may only reference the document ID");
+    const other = await failure((c) => c.createRole({ name: "x" }), {
+      status: 400,
+      text: "Invalid request body provided: name: too short",
+    });
+    expect(other.message).not.toContain("document ID");
   });
 
   it("a JSON 404 on a write is an ordinary not-found; any 404 on a listing is not-enabled", async () => {

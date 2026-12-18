@@ -192,12 +192,15 @@ POST creates OR REPLACES the role. Omitted flags send explicit defaults
 ("none" permissions, no remote query) — matching the portal's behavior.
 
 --permissions is either a blanket string or a map of collection → read/write
-sides, each side true | false | a list of DQL WHERE clauses (any match grants):
+sides, each side true | false | a list of DQL conditions (any match grants).
+Conditions may only reference the document ID (_id, or fields of an object
+_id such as _id.owner); a condition on any other field is rejected with 400:
   --permissions read_only
-  --permissions '{"cars": {"read": true, "write": ["_id == "car-1""]}}'
+  --permissions '{"cars": {"read": true, "write": ["_id.owner = \\"fleet-1\\""]}}'
   --permissions @role.json
   (single-quoted shell strings can't contain escaped single quotes — write
-  DQL string literals with "double quotes" inside the JSON, as above)
+  DQL string literals as \\"double quotes\\" inside the JSON, as above, or use
+  'single quotes' in a @file)
 
 Examples:
   dittosh server roles create staff --description "Store staff" --permissions read_only

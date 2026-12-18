@@ -215,14 +215,31 @@ export class PortalClient {
     // Older Big Peers (e.g. 1.59 self-managed) have no route at all: empty 404.
     if (status === 404 && !body.trim()) {
       if (path.startsWith("/api/v4/auth/revocations")) {
-        return "revocations are not available on this deployment (the Big Peer predates them)";
+        return "revocations are not available on this deployment (older Big Peers and the vNext API server do not serve them)";
       }
       if (path.startsWith("/api/v4/auth/webhook/secret")) {
         return "webhook secrets are not available on this deployment (the Big Peer predates them)";
       }
     }
+    // Verified live on SaaS: a condition on any field other than _id fails
+    // the role's permission compile with a bare "permissions_invalid".
+    if (
+      status === 400 &&
+      method === "POST" &&
+      path === "/api/v4/auth/roles" &&
+      body.includes("permissions_invalid")
+    ) {
+      return "permission conditions may only reference the document ID, such as \"_id = 'car-1'\" or \"_id.owner = 'fleet-1'\"";
+    }
     const m = /^\/api\/v4\/auth\/(roles|users)(\/|$)/.exec(path);
     if (status === 404 && m) {
+      // SaaS (December 2026) lists and creates roles but has no DELETE route
+      // for roles or users yet: an empty 404 there doesn't mean RBAC is off.
+      if (method === "DELETE" && !body.trim()) {
+        return m[1] === "roles"
+          ? "this deployment does not serve role deletes (listing and creating may still work); to retire the role, replace it: server roles create <name> --permissions none"
+          : "this deployment does not serve user deletes (listing may still work); to strip a user's access, clear their roles: server users set-roles <user-id>";
+      }
       const listing = method === "GET" && m[2] === "";
       if (listing || !body.trim()) {
         return "role/user management is not enabled for this app on this deployment";

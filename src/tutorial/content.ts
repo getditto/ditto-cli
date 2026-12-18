@@ -36,12 +36,12 @@ export interface Section {
 }
 
 /** Shell parameter expansion, kept out of a JS template placeholder. */
-const TMPDIR_DEFAULT = ["$", "{TMPDIR:-/tmp}"].join("");
+export const TMPDIR_DEFAULT = ["$", "{TMPDIR:-/tmp}"].join("");
 
-const text = (md: string): Block => ({ kind: "text", md: md.trim() });
+export const text = (md: string): Block => ({ kind: "text", md: md.trim() });
 
 /** A bash block the tutorial test executes (shared shell state across blocks). */
-const sh = (code: string, expect?: string[]): Block => ({
+export const sh = (code: string, expect?: string[]): Block => ({
   kind: "code",
   lang: "bash",
   code: code.trim(),
@@ -50,14 +50,14 @@ const sh = (code: string, expect?: string[]): Block => ({
 });
 
 /** A bash block shown to the reader but not executed by the tutorial test. */
-const shManual = (code: string): Block => ({
+export const shManual = (code: string): Block => ({
   kind: "code",
   lang: "bash",
   code: code.trim(),
   run: false,
 });
 
-const listing = (lang: "sql" | "text", code: string): Block => ({
+export const listing = (lang: "sql" | "text", code: string): Block => ({
   kind: "code",
   lang,
   code: code.trim(),
@@ -70,7 +70,7 @@ function upgradeCommand(channel: InstallChannel): string {
     : "brew update && brew upgrade getditto/tap/dittosh";
 }
 
-function channelName(channel: InstallChannel): string {
+export function channelName(channel: InstallChannel): string {
   return channel === "homebrew" ? "Homebrew" : channel === "npm" ? "npm" : "an unknown method";
 }
 
@@ -830,9 +830,9 @@ dittosh server execute "SELECT * FROM dittosh_tutorial WHERE _id = 't1'"
 dittosh server execute "DELETE FROM dittosh_tutorial WHERE _id = 't1'"
 `),
         text(`
-Mutations print \`OK\` on stdout, with the transaction ID and the number of
-documents changed on stderr. Because stdout carries only results, the local and
-server commands compose. This copies a product from your local practice store
+Mutations print \`OK\` with the transaction ID and the number of documents
+changed (on stderr when piped). Because piped stdout carries only results, the
+local and server commands compose. This copies a product from your local practice store
 to the server (\`--args -\` reads the parameters from stdin; needs \`jq\`):
 `),
         shManual(`
@@ -854,6 +854,9 @@ it sends and examples:
 - \`server legacy find\`, \`findbyid\`, \`count\`, and \`write\`: the older, pre-DQL
   store API, for apps still written against it. Its queries name arguments
   \`$args.name\` instead of \`:name\`. Use \`server execute\` for anything new.
+
+For a longer, step-by-step walkthrough of every server command, generate the
+server tutorial: \`dittosh tutorial --topic server\`.
 
 When you are done, remove the credentials from this terminal:
 `),
@@ -950,6 +953,22 @@ const TROUBLESHOOTING = `
 | Anything else | Run \`dittosh doctor --report\` and attach the file to a GitHub issue. |
 `;
 
+/** The numbered `## N. Title` sections with their prose and fenced code blocks. */
+export function renderSections(sections: Section[]): string[] {
+  const out: string[] = [];
+  sections.forEach((s, i) => {
+    out.push(`## ${i + 1}. ${s.title}`, "");
+    for (const b of s.blocks) {
+      if (b.kind === "text") {
+        if (b.md) out.push(b.md, "");
+      } else {
+        out.push(`\`\`\`${b.lang}`, b.code, "```", "");
+      }
+    }
+  });
+  return out;
+}
+
 /** Render the tutorial as Markdown. */
 export function renderTutorial(ctx: TutorialContext): string {
   const sections = tutorialSections(ctx);
@@ -987,16 +1006,7 @@ and \`dittosh server\`.
     "",
   );
 
-  sections.forEach((s, i) => {
-    out.push(`## ${i + 1}. ${s.title}`, "");
-    for (const b of s.blocks) {
-      if (b.kind === "text") {
-        if (b.md) out.push(b.md, "");
-      } else {
-        out.push(`\`\`\`${b.lang}`, b.code, "```", "");
-      }
-    }
-  });
+  out.push(...renderSections(sections));
 
   out.push("## Quick troubleshooting", "", TROUBLESHOOTING.trim(), "");
   out.push(
