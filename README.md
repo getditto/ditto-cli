@@ -231,6 +231,49 @@ Find the URL in the portal → your app → "Connecting via HTTP" → **Cloud UR
 
 Every command's `--help` documents its request body and examples (the RBAC endpoints aren't publicly documented — the help text is the reference). Batch mode: auth/connection failures stop the batch with exit 3 even under `--continue-on-error`; a timeout does *not* mean the statement failed — a mutation may still commit server-side.
 
+### `dittosh operator` — self-managed apps over the Ditto Operator API
+
+Manage Big Peer apps on your own Kubernetes cluster through the Ditto Operator's management API (the API the self-managed portal uses). A different server and credentials from `dittosh server`:
+
+```bash
+kubectl -n ditto port-forward svc/ditto-operator 8080:80 &
+export DITTOSH_OPERATOR_TOKEN=$(kubectl create token ditto-portal-admin -n ditto --audience=portal-self-managed --duration=24h)
+export DITTOSH_OPERATOR_BIG_PEER=my-big-peer
+dittosh operator doctor
+dittosh operator apps create my-app
+dittosh operator api-keys create my-app local --write all --server-env >> .env   # then: dittosh server doctor
+```
+
+**Configuration**, per value (first hit wins): flags `--operator-url` / `--operator-token` / `--namespace` / `--big-peer` > shell env `DITTOSH_OPERATOR_URL` / `DITTOSH_OPERATOR_TOKEN` / `DITTOSH_OPERATOR_NAMESPACE` / `DITTOSH_OPERATOR_BIG_PEER` > a cwd `.env` > defaults (`http://localhost:8080`, namespace `ditto`). The token needs the `portal-self-managed` audience; any other audience gets 401 even though kubectl accepts it. Cleartext `http://` is accepted only for loopback (a port-forward).
+
+| Command | What it calls (under `/namespace/{ns}/bigPeer/{bigPeer}/app`) |
+|---|---|
+| `operator doctor` | config → connection → auth (`GET …/app`); shows the token's expiry and the Big Peer's apps |
+| `operator apps list/get/create/update/replace/delete` | `GET`/`POST …/app`, `GET`/`PATCH`/`PUT`/`DELETE …/app/{app}`; `create` takes `--app-id`, `--auth-providers`, or `--body` |
+| `operator api-keys list/get/create/delete` | `…/app/{app}/apiKey[/{name}]`; `create` prints the key **once** (defaults: read all, write none, 90 days; `--read`/`--write all\|none`, `--read-query`/`--write-query collection=query`, `--remote-query`, `--expires 30d`); `--server-env [base-url]` prints `DITTOSH_SERVER_URL`/`DITTOSH_SERVER_API_KEY` lines for `dittosh server` |
+| `operator providers add/delete` | `POST …/provider` (`--webhook-url`, or `--anonymous --shared-token`), `DELETE …/provider/{name}` (the spec's `POST` answers 405) |
+| `operator replications get/create/update/replace/delete` | `…/app/{app}/bigPeerReplication[/{name}]` (`--connection host:port`, `--query collection=query`); there is no list endpoint |
+| `operator data-bridges list/get/create/delete` | `…/app/{app}/dataBridge[/{name}]`; Kafka by flags (`--source`, `--stream-type`, `--partitions`), Mongo connectors by `--body` |
+
+Every create/update also takes `--body <json|@file|->` with the full object, checked client-side first. Deletes confirm (`-y` to skip). Auth providers use the operator's wire form, `{"tokenWebhook": {"url"}}` or `{"anonymous": {"permission", "sessionLength", "sharedToken"}}` (the spec's `{"type": …}` form is rejected). **Operators 0.18.1 through 1.0.0-experimental.4 cannot update an existing resource:** `apps update/replace`, `providers add`, and `replications update/replace` fail with HTTP 500 "metadata.managedFields must be nil"; the CLI says so. Delete and recreate, or upgrade the operator.
+
+### `dittosh cluster` — generate a local classic or vNext setup
+
+Writes the files for a working local Ditto setup and prints the helm/kubectl commands to run. **It installs nothing**: you run the commands, against the context you choose.
+
+```bash
+dittosh cluster check --profile vnext --context colima-dittosh   # read-only preflight
+dittosh cluster init --profile vnext --context colima-dittosh    # writes ./ditto-vnext, prints the steps
+cd ditto-vnext && dittosh server doctor && dittosh operator doctor   # after running them
+```
+
+| Profile | What you get |
+|---|---|
+| `classic` | Big Peer `1.66.0` (legacy store), operator chart `0.18.1`, portal `0.6.1`; HTTP API through the ingress (`http://localhost:8081/<app-id>`) |
+| `vnext` | document store (MongoDB) + transaction applier + API server (images `2.1.0`), operator chart `1.0.0-experimental.4` with the MongoDB operator, 1 Kafka broker; HTTP API through a port-forward (`http://localhost:8082/<app-id>`) |
+
+`init` writes `operator-values.yaml`, `bigpeer.yaml` (Big Peer, app, API key as an scrypt hash, the `__playgroundProvider` with a generated shared token, the portal login service account), a mode-0600 `.env` that `dittosh server` and `dittosh operator` read from that directory, and a `README.md` with the steps. `check` reports tools, Kubernetes version, capacity, installed charts (an operator that does not fit the profile means a separate cluster: dittosh never upgrades one), CRDs, and free ports. Full guide: [`docs/local-cluster.md`](docs/local-cluster.md).
+
 ### Global flags
 
 `--no-color`, `--quiet` (suppress informational notes), `--no-update-check` (skip the update banner), `--debug` (SDK debug logs and stack traces on stderr; also `DITTOSH_DEBUG=1`).
@@ -307,9 +350,9 @@ dittosh dql --advise --apply -y "SELECT …"  # apply them
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 1 | query/DQL error · Ditto Server API error · request timeout (`server`) |
+| 1 | query/DQL error · Ditto Server or Operator API error · request timeout (`server`, `operator`) |
 | 2 | usage error (bad flags, missing file, ambiguous dataset query, destructive command piped without `-y`, …) |
-| 3 | platform/token/data-dir problem (unsupported OS/arch, expired license, unwritable dir) · server config missing/invalid, auth rejected, or unreachable (`server`) |
+| 3 | platform/token/data-dir problem (unsupported OS/arch, expired license, unwritable dir) · server or operator config missing/invalid, auth rejected, or unreachable (`server`, `operator`) · a failed `cluster check` |
 | 4 | data directory locked by another process |
 
 ## REPL

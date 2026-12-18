@@ -855,6 +855,11 @@ it sends and examples:
   store API, for apps still written against it. Its queries name arguments
   \`$args.name\` instead of \`:name\`. Use \`server execute\` for anything new.
 
+If you run Ditto on your own Kubernetes cluster, \`dittosh operator\` manages the
+apps themselves through the Ditto Operator: create an app, then
+\`operator api-keys create <app> <name> --write all --server-env\` prints the two
+\`DITTOSH_SERVER_*\` lines that point \`dittosh server\` at it.
+
 For a longer, step-by-step walkthrough of every server command, generate the
 server tutorial: \`dittosh tutorial --topic server\`.
 

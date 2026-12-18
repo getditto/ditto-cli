@@ -15,6 +15,10 @@ const SPECS = [
     file: "specs/ditto-server.openapi.json",
     url: "https://docs.ditto.live/cloud/http-api/api/openapi.json",
   },
+  {
+    file: "specs/operator.openapi.json",
+    url: "https://docs.ditto.live/ditto-server/operator/operator-api-spec.json",
+  },
 ];
 const METHODS = ["get", "post", "put", "patch", "delete"];
 

@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerClusterGroup } from "../../src/cli/groups/cluster.js";
+import { registerOperatorGroup } from "../../src/cli/groups/operator/index.js";
 import { registerServerGroup } from "../../src/cli/groups/server/index.js";
 import {
   registerTutorialCommand,
@@ -86,7 +88,7 @@ describe("renderServerTutorial", () => {
   });
 });
 
-// ─── Every dittosh server command in the tutorial exists, with flags it accepts ───
+// ─── Every dittosh command in the tutorial exists, with flags it accepts ───
 
 /** Split a shell line into words, honoring '…' and "…" (enough for the tutorial). */
 function words(line: string): string[] {
@@ -132,12 +134,14 @@ function programTree(): Command {
   const root = new Command("dittosh").exitOverride();
   root.option("--no-color").option("--quiet").option("--no-update-check").option("--debug");
   registerServerGroup(root.command("server"));
+  registerOperatorGroup(root.command("operator"));
+  registerClusterGroup(root.command("cluster"));
   return root;
 }
 
 describe("server tutorial commands match the CLI", () => {
   const root = programTree();
-  const GROUPS = new Set(["server"]);
+  const GROUPS = new Set(["server", "operator", "cluster"]);
 
   it("parses the tutorial's dittosh lines", () => {
     expect(
@@ -148,7 +152,7 @@ describe("server tutorial commands match the CLI", () => {
     ]);
   });
 
-  it("every server invocation names a real command and real flags", () => {
+  it("every server/operator/cluster invocation names a real command and real flags", () => {
     const checked: string[] = [];
     for (const b of codeBlocks()) {
       for (const inv of invocations(b.code)) {

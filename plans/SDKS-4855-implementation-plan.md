@@ -204,17 +204,19 @@ Branch: `aaronlabeau/sdks-4855-dql-cli-tool`. This file is the working checklist
 - [x] Phase A — `server revocations`, attachments v5 + `--wait`, webhook `--not-before`, live check of webhook rotate/delete wire forms (validated 2026-12-16; webhook happy path not live-verified: no TokenWebhook provider on the dev app)
 - [x] Phase B — `server login` (JWT `http_login`) + `--token`/`DITTOSH_SERVER_TOKEN` (validated 2026-12-16; happy path live on the local Big Peer with a throwaway webhook provider; SaaS has no Auth Webhook provider)
 - [x] Phase C — `server legacy find|findbyid|count|write` (validated 2026-12-17 on SaaS and the local Big Peer; write batches are not atomic; legacy queries take `$args.name`, not `:name`)
-- [ ] Phase D — `dittosh operator` (apps, api-keys, replications, data-bridges, providers, doctor)
-- [ ] Phase F: `dittosh cluster init --profile classic|vnext` (writes operator values + Big Peer YAML + .env, prints the helm/kubectl commands to run; installs nothing) and read-only `cluster check`
-- [ ] Phase E — spec coverage green, release notes
+- [x] Phase D — `dittosh operator` (apps, api-keys, replications, data-bridges, providers, doctor) (validated 2026-12-17 on the local operator 0.18.1; updates hit the operator's managedFields bug; the `docs/testing-operator.md` run on `cluster init` setups done in Phase F)
+- [x] Phase F: `dittosh cluster init --profile classic|vnext` (writes operator values + Big Peer YAML + .env, prints the helm/kubectl commands to run; installs nothing) and read-only `cluster check` (validated 2026-12-17: classic and vNext from the printed steps on a separate Colima profile)
+- [x] Phase E: spec coverage green, cross-cutting checklist walked, `releases/v0.5.0.md` (0.5.0, not tagged), `docs/cli-docs-update.md` drafted (validated 2026-12-17: gates, release build installed, smoke on SaaS and the local cluster)
 
 ## Cross-cutting checklist (every milestone)
 
-- [ ] Exit codes honored: 0 ok · 1 query/DQL · 2 usage · 3 platform/token · 4 lock
-- [ ] `--no-color`/`NO_COLOR`/`CI` respected; piped → JSON where applicable
-- [ ] No secrets in logs/errors; token never printed (even `--verbose`)
-- [ ] New commands registered via registry with help text
-- [ ] Tests: unit ≥ the logic, integration where SDK touches, e2e for every user-facing command
+Walked for M10 (`server`, `operator`, `cluster`) on 2026-12-17; details under Phase E in `plans/SDKS-4855-full-http-api.md`.
+
+- [x] Exit codes honored: 0 ok · 1 query/DQL/API · 2 usage · 3 platform/token/config/auth/connection · 4 lock (M10: dead port → 3, usage → 2, API error → 1 in all three groups; README table updated)
+- [x] `--no-color`/`NO_COLOR`/`CI` respected; piped → JSON where applicable (M10: no escapes under any of the three with FORCE_COLOR=1; list/get/execute pipe JSON; the doctors and `cluster check` stay text by design)
+- [x] No secrets in logs/errors; token never printed (even `--verbose`) (M10: flag-passed API key and operator token absent from stdout/stderr; `last-error.json` redaction e2e-tested for server and operator; cluster takes no secrets)
+- [x] New commands registered with help text (M10: all 60 commands have a description; `cluster init --help` gained its exit codes)
+- [x] Tests: unit ≥ the logic, integration where SDK touches, e2e for every user-facing command (M10: operator e2e gaps closed in Phase E; no SDK touch in M10)
 
 ## Dependencies tracker
 

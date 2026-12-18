@@ -166,7 +166,7 @@ the normal case.
 Needs a **development** Ditto app: its Cloud URL Endpoint and an API key with
 read and write access. Every write goes to the scratch collection
 `dittosh_tutorial`; the tutorial's last section deletes it. The automated
-suites check every `dittosh server` line against the real
+suites check every `dittosh server|operator|cluster` line against the real
 commands and flags (`tests/unit/tutorial-server.test.ts`) and run the runnable
 blocks against a mock server (`tests/e2e/tutorial.test.ts`); this list covers
 the real server and reading it as a person.
@@ -253,9 +253,9 @@ the real server and reading it as a person.
 - [ ] **§16 legacy** — find (sorted, `$args`), findbyid `--types` (CRDT
   types), count, and the update all work on the scratch collection;
   replacing `$args.v` with `:v` gets HTTP 400 and the `$args.name` hint.
-- [ ] **§17 own Big Peer** — with `DITTOSH_SERVER_URL` pointed at a
-  self-managed Big Peer (a loopback `http://` port-forward is accepted) and an
-  API key for that app, `server doctor` is green, and §3–§8 work against it.
+- [ ] **§17 own Big Peer** — on a local cluster from `dittosh cluster init`,
+  `operator api-keys create … --server-env >> .env` then `server doctor` is
+  green, and §3–§8 work against it.
 
 ### Sharing
 

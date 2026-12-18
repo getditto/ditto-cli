@@ -1,7 +1,7 @@
 {
   "name": "@dittolive/cli",
   "version": "0.5.0",
-  "description": "dittosh — the Ditto CLI: run DQL against a local Ditto store or Ditto Server, load sample datasets, and install Ditto skills for AI agents",
+  "description": "dittosh — the Ditto CLI: run DQL against a local Ditto store or Ditto Server, manage self-managed Big Peers, load sample datasets, and install Ditto skills for AI agents",
   "license": "MIT",
   "repository": {
     "type": "git",

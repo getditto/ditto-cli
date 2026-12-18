@@ -5,8 +5,10 @@ import { readDotEnv } from "../server/config.js";
 import { isDiagnosticCommand, recordLastError, startStderrTail } from "../support/last-error.js";
 import { makeRedactor, redactArgv, secretEnvValues } from "../support/redact.js";
 import { rewriteDefaultSubcommand } from "./default-command.js";
+import { registerClusterGroup } from "./groups/cluster.js";
 import { configureDoctorCommand } from "./groups/doctor.js";
 import { openSession, registerDqlGroup } from "./groups/dql/index.js";
+import { registerOperatorGroup } from "./groups/operator/index.js";
 import { registerServerGroup } from "./groups/server/index.js";
 import { registerSkillsGroup } from "./groups/skills/index.js";
 import { registerSystemGroup } from "./groups/system/index.js";
@@ -30,7 +32,9 @@ program.exitOverride();
 
 program
   .name("dittosh")
-  .description("The Ditto CLI — run DQL locally or on Ditto Server, install AI agent skills")
+  .description(
+    "The Ditto CLI — run DQL locally or on Ditto Server, manage self-managed Big Peers, install AI agent skills",
+  )
   .version(CLI_VERSION)
   .option("--no-color", "disable colored output (also: NO_COLOR, CI, non-TTY)")
   .option("--quiet", "suppress informational notes on stderr")
@@ -45,6 +49,8 @@ registerDqlGroup(dql);
 
 const server = program.command("server");
 registerServerGroup(server);
+registerOperatorGroup(program.command("operator"));
+registerClusterGroup(program.command("cluster"));
 
 const skills = program.command("skills");
 registerSkillsGroup(skills);
