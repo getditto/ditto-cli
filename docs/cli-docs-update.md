@@ -146,6 +146,18 @@ Peer and operator. The vendored specs in `specs/` match docs.ditto.live as of
     replication PATCH/PUT) fails with 500 `metadata.managedFields must be nil`.
     Until it is fixed, a known-issues note on the operator pages would help.
 
+### Roles and users (portal RBAC endpoints, PORT-1016)
+
+15. **Deletes are not served on SaaS.** `GET` and `POST /api/v4/auth/roles`
+    work, but `DELETE /api/v4/auth/roles/{name}` and
+    `DELETE /api/v4/auth/users/{id}` answer an empty 404 (December 2026).
+    The routes exist in the current server source, so this is a deployment
+    gap. Until it ships, a role can only be neutralized, not removed.
+16. **Permission conditions are `_id`-only.** A role condition such as
+    `tier = 'gold'` fails with a bare 400 `permissions_invalid`; only
+    conditions over `_id` (`_id.owner = 'x'`) compile. Document the rule, and
+    consider returning which condition failed and why.
+
 ### Revocations (`cloud/revocations`)
 
 14. Worth a line: the vNext API server and Big Peer 1.59 do not serve

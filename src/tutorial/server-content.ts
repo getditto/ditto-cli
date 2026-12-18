@@ -412,7 +412,9 @@ dittosh server users list --limit 20
         text(`
 \`roles create\` creates **or replaces** a role. \`--permissions\` is
 \`none\`, \`read_only\`, \`write_only\`, \`read_and_write\`, or a per-collection
-map where each side is \`true\`, \`false\`, or a list of DQL conditions:
+map where each side is \`true\`, \`false\`, or a list of DQL conditions.
+Conditions may only reference the document ID (for example
+\`_id.owner = 'fleet-1'\`); a condition on any other field is rejected:
 `),
         shManual(`
 dittosh server roles create dittosh-tutorial-reader --description "Tutorial: read the scratch collection" \\
@@ -424,7 +426,9 @@ dittosh server roles delete dittosh-tutorial-reader -y
 \`users set-roles\` **replaces** a user's whole role set; with no role names it
 clears them. Deletes ask first. \`-y\` skips the question, and without a terminal
 and without \`-y\` they exit 2 and send nothing. Some deployments (such as the
-vNext API server) do not serve these endpoints and answer 404.
+vNext API server) do not serve these endpoints and answer 404. Ditto Server
+(SaaS) currently lists and creates roles but does not serve role or user
+deletes; to retire a role there, replace it with \`--permissions none\`.
 `),
       ],
     },
