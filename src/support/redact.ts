@@ -47,9 +47,12 @@ export const SECRET_ENV = [
 /** Names that look like credentials (e.g. a future DITTOSH_*_TOKEN), hidden too. */
 const SECRET_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|LICENSE|CREDENTIAL|API_?KEY|PRIVATE_?KEY|AUTH/i;
 
+/** URLs are not credentials even when the name matches (`--auth-url`); userinfo in them is rejected upstream. */
+const URL_NAME = /(^|[_-])URL$/i;
+
 /** True for an env var whose value must never appear in a report. */
 export function isSecretEnv(name: string): boolean {
-  return SECRET_ENV.includes(name) || SECRET_NAME.test(name);
+  return SECRET_ENV.includes(name) || (SECRET_NAME.test(name) && !URL_NAME.test(name));
 }
 
 /** Values of every credential-like env var, for the redactor to scrub anywhere. */
@@ -57,4 +60,27 @@ export function secretEnvValues(env: NodeJS.ProcessEnv = process.env): string[] 
   return Object.entries(env)
     .filter(([k, v]) => v && isSecretEnv(k))
     .map(([, v]) => v as string);
+}
+
+/**
+ * Hide the values of credential flags in a command line (`--api-key <key>`,
+ * `--api-key=<key>`, any flag whose name looks like a credential). Replaces by
+ * position, so keys shorter than the redactor's 8-character floor are hidden
+ * too. `secrets` lists the hidden values, to scrub them from other text.
+ */
+export function redactArgv(argv: string[]): { argv: string[]; secrets: string[] } {
+  const out = [...argv];
+  const secrets: string[] = [];
+  for (let i = 0; i < out.length; i++) {
+    const m = /^(--?[A-Za-z][\w-]*)(?:=(.*))?$/s.exec(out[i] as string);
+    if (!m?.[1] || !isSecretEnv(m[1].replace(/^-+/, "").replace(/-/g, "_"))) continue;
+    if (m[2] !== undefined) {
+      secrets.push(m[2]);
+      out[i] = `${m[1]}=[redacted]`;
+    } else if (i + 1 < out.length) {
+      secrets.push(out[i + 1] as string);
+      out[++i] = "[redacted]";
+    }
+  }
+  return { argv: out, secrets };
 }

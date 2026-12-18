@@ -40,7 +40,7 @@ If `brew upgrade` says the tap is untrusted, run `brew trust getditto/tap` once 
 Maintainers: see [Publishing releases](docs/publishing.md) for the tag workflow,
 required release notes, npm authentication, and Homebrew tap setup.
 
-The CLI ships with a built-in offline license and runs entirely locally — no account, no credentials, no sync. `startSync()` is never called. All your data lives in one local directory (see [Data directory](#data-directory)).
+The CLI ships with a built-in offline license and runs entirely locally — no account, no credentials, no sync. `startSync()` is never called. All your data lives in one local directory (see [Data directory](#data-directory)). (The [`dittosh server`](#dittosh-server--ditto-server-over-http) group is the one exception in kind: a plain HTTPS client for your Ditto Cloud app's HTTP API with *your* portal API key — it never starts sync and never touches the local store.)
 
 ## Quickstart
 
@@ -179,9 +179,61 @@ dittosh dql dataset run filtered_query_with_index --runs 50 --warmup   # a catal
 
 The full file format, the order of steps, and how to build a benchmark file are in [docs/benchmarking.md](docs/benchmarking.md).
 
+### `dittosh server` — Ditto Server over HTTP
+
+Run DQL against your Ditto Cloud app (the Big Peer behind it) over the portal HTTP API — the same API the portal's DQL editor uses. No local store involved; nothing syncs.
+
+```bash
+# configure once (or use flags every call)
+export DITTOSH_SERVER_URL=https://xxxx.cloud.dittolive.app/your-app-id
+export DITTOSH_SERVER_API_KEY=your-api-key
+
+# validate the setup before scripting
+dittosh server doctor
+
+# run DQL on the server
+dittosh server execute "SELECT * FROM customers LIMIT 5"
+dittosh server execute "SELECT * FROM orders WHERE total > :t" -p t=100
+dittosh server execute "INSERT INTO cars DOCUMENTS (:car)" --args '{"car":{"_id":"c1","make":"Toyota"}}'
+cat batch.sql | dittosh server execute          # one HTTP call per statement
+dittosh server execute "EXPLAIN SELECT * FROM orders WHERE store_id = 's1'"
+```
+
+Results render exactly like `dittosh dql` (table on TTY, JSON when piped, `-o`/`--format`/`--max-rows`/pager/`--time`). Mutations print `OK` and a `(transactionId … · N documents mutated)` note on stderr.
+
+**Configuration** is resolved in this order (first hit wins):
+
+1. **Flags:** `--url <url>` / `--api-key <key>` (or `--token <token>`)
+2. **Shell env:** `DITTOSH_SERVER_URL` / `DITTOSH_SERVER_API_KEY` (or `DITTOSH_SERVER_TOKEN`; aliases from the Ditto docs also work: `DITTO_CLOUD_URL` / `DITTO_API_KEY`)
+3. **A `.env` file in the current directory** (never overrides the real environment)
+
+**API key or token.** Instead of an API key, you can authenticate as an identity from your app's Auth Webhook: `dittosh server login --provider <name>` sends your app's own auth token (from `--app-token -` on stdin, `DITTOSH_SERVER_APP_TOKEN`, or a hidden prompt) to `POST /_ditto/auth/http_login` and prints the HTTP token it gets back (`--format json` adds `tokenExpiry`). Use it as `DITTOSH_SERVER_TOKEN` or `--token`; it is never saved. Set an API key *or* a token, not both (exit 2). When the token expires, requests fail with 401 and a hint to log in again; `server doctor` shows the token's expiry. Anonymous providers (such as `__playgroundProvider`) cannot log in this way.
+
+```bash
+export DITTOSH_SERVER_TOKEN=$(dittosh server login --provider my-webhook --app-token - < app-token.txt)
+dittosh server execute "SELECT * FROM orders LIMIT 5"
+```
+
+Find the URL in the portal → your app → "Connecting via HTTP" → **Cloud URL Endpoint** (looks like `xxxx.cloud.dittolive.app/<app-id>`). Create API keys in the portal → your app → **Auth → New API key**. Prefer env/`.env` over `--api-key` — argv is visible in `ps` and shell history. The URL must be `https://` (cleartext `http://` is rejected for non-local hosts; loopback is exempt for local testing).
+
+| Command | What it calls |
+|---|---|
+| `server execute [statement]` (alias `exec`) | `POST /api/v5/store/execute` — any DQL: SELECT/INSERT/UPDATE/DELETE/EXPLAIN/…; `-e`/`-f`/stdin batch, `-p`/`--args`, `--txn-id`, `--api-version v4\|v5`, `--timeout` (default 120s) |
+| `server remote-execute <statement>` | `POST /api/v5/sync/remote_execute` — run DQL on connected edge peers (statement must start with `SYNC CONTEXT`) |
+| `server attachment upload <file>` / `get <id>` | `POST /api/v5/attachments/upload` (multipart) / `GET /api/v5/attachments/{id}` (raw bytes; refuses to dump binary to a terminal — use `-o` or pipe); `--api-version v4` for the portal's paths; `get --wait <seconds>` retries the 404 a blob still in transit returns |
+| `server roles list/create/delete` | `/api/v4/auth/roles` — Big Peer RBAC roles (portal-internal API) |
+| `server users list/set-roles/delete` | `/api/v4/auth/users` — app users and their role sets (portal-internal API) |
+| `server webhook-secrets list/create/rotate/delete` | `/api/v4/auth/webhook/secret` — auth-webhook HMAC secrets; `--not-before` on `create`/`rotate`. Rotate is `PATCH` and delete takes a flat body, as the portal sends them (the server rejects the documented `POST …/rotate` and nested delete body) |
+| `server revocations create/list` | `/api/v4/auth/revocations` — revoke peer certificates by a DQL filter over `userID`/`identityServiceMetadata`. **Permanent** (no delete endpoint); `create` always confirms (`-y` to skip). Make your auth webhook reject the identity first, or the peer just re-authenticates. `list` takes `--filter-contains`, `--limit`, `--cursor` |
+| `server login --provider <name>` | `POST {auth-url}/_ditto/auth/http_login` — exchange your app's auth token for an HTTP token (JWT); prints the token (`--format json`: with `tokenExpiry`); `--auth-url` (default: the server URL's origin); never saved |
+| `server legacy find/findbyid/count/write` | `POST /api/v4/store/{find,findbyid,write}`, `POST /api/v3/store/count` — the **legacy** pre-DQL store API, for apps still written against it (prefer `execute`). Queries use the legacy language with `$args.name` (`:name` is rejected by the server); rows render like `execute`; `--txn-id`, `--sort`, `--limit`/`--offset`, `--types`. `write` takes `--upsert`/`--update`/`--remove` (confirms) or a raw `--commands` batch, which is **not atomic**: commands before a failing one stay committed |
+| `server doctor` | config → connection → auth probe (shows whether an API key or a token is used, and the token's expiry); exit 3 on any failure |
+
+Every command's `--help` documents its request body and examples (the RBAC endpoints aren't publicly documented — the help text is the reference). Batch mode: auth/connection failures stop the batch with exit 3 even under `--continue-on-error`; a timeout does *not* mean the statement failed — a mutation may still commit server-side.
+
 ### Global flags
 
-`--no-color`, `--quiet` (suppress informational notes), `--no-update-check` (planned; update flow lands in a later milestone).
+`--no-color`, `--quiet` (suppress informational notes), `--no-update-check` (skip the update banner), `--debug` (SDK debug logs and stack traces on stderr; also `DITTOSH_DEBUG=1`).
 
 ### `dittosh skills` — install Ditto agent skills for AI coding agents
 
@@ -217,6 +269,7 @@ Agent targets: Claude Code (`~/.claude/skills` or `.claude/skills`), OpenCode (`
 dittosh tutorial                       # write ./dittosh-tutorial.md, a hands-on walkthrough of the CLI
 dittosh tutorial -o ~/t.md --force     # choose the file / overwrite
 dittosh tutorial --stdout              # print the Markdown instead
+dittosh tutorial --topic server        # write ./dittosh-server-tutorial.md: dittosh server end to end
 dittosh tutorial --interactive         # guided DQL lessons, full screen
 dittosh tutorial --interactive --plain # the same lessons in a line-by-line shell
 dittosh tutorial --interactive --level advanced   # start at beginner | intermediate | advanced
@@ -224,11 +277,9 @@ dittosh tutorial --interactive --level advanced   # start at beginner | intermed
 
 The Markdown tutorial is tailored to this install (CLI and SDK version, Homebrew or npm upgrade commands, platform) and covers importing, querying, exporting, the interactive shell and `.metrics`, sample datasets, `--explain`/`--profile`/`--advise`, benchmarking with `dql bench` (including benchmark files), joins, diagnostics with system collections and more advanced DQL, and agent skills. Every runnable command in it is exercised by the e2e suite.
 
+`--topic server` writes a separate walkthrough of `dittosh server` against your own (development) Ditto app: connecting and `server doctor`, writes and queries in a scratch collection (`dittosh_tutorial`, deleted at the end), output formats, `--txn-id` read-your-writes, batches, exit codes, moving data between the local store and the server, attachments, and optional sections on `remote-execute`, `server login`, roles and users, webhook secrets, revocations, the legacy API, and pointing it at your own Big Peer. Its runnable blocks run in the e2e suite against a mock server, and every `dittosh` command and flag in it is checked against the CLI.
+
 The interactive lessons teach DQL concepts — documents and collections, projection, predicates, boolean logic, sorting, writes, expressions and functions, `CASE`, MISSING vs NULL, aggregation and grouping, joins, `ANY … SATISFIES`, indexes, `EXPLAIN`, `PROFILE`, and system collections — in 27 lessons across beginner, intermediate, and advanced levels. Each lesson explains the idea (with an "if you know SQL" note), shows the syntax, sets a task, and checks your answer. They run in a separate practice store (`<config dir>/tutorial-store`) and save your progress. The lessons open full screen: the lesson stays in a panel at the top, results scroll below it, the latest ✓/✗ verdict sits above the prompt, a sidebar on the left outlines the lessons and your progress (Ctrl+B toggles it), Ctrl+T (or `.schema`) shows the fields of the collections each lesson uses, and `?` slides a help panel in from the right. Press Enter to run a statement (`;` is optional); Tab hints, Ctrl+N/Ctrl+P move between lessons, Ctrl+L picks a lesson from a list, PgUp/PgDn scroll, and Ctrl+D quits. The dot-commands (`.hint`, `.answer`, `.next`/`.back`, `.lessons`, `.level <name>`, `.goto <n>`, `.reset`, `.exit`) work too. `--plain`, or a window smaller than 60×20, uses a simple line-by-line shell instead.
-
-### Planned for later milestones
-
-`dittosh version`, `dittosh update` (self-update banner + channel-aware upgrade).
 
 ## Data directory
 
@@ -256,9 +307,9 @@ dittosh dql --advise --apply -y "SELECT …"  # apply them
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 1 | query/DQL error |
-| 2 | usage error (bad flags, missing file, ambiguous dataset query, …) |
-| 3 | platform/token/data-dir problem (unsupported OS/arch, expired license, unwritable dir) |
+| 1 | query/DQL error · Ditto Server API error · request timeout (`server`) |
+| 2 | usage error (bad flags, missing file, ambiguous dataset query, destructive command piped without `-y`, …) |
+| 3 | platform/token/data-dir problem (unsupported OS/arch, expired license, unwritable dir) · server config missing/invalid, auth rejected, or unreachable (`server`) |
 | 4 | data directory locked by another process |
 
 ## REPL

@@ -14,7 +14,12 @@ import {
   recordLastError,
   startStderrTail,
 } from "../../src/support/last-error.js";
-import { isSecretEnv, makeRedactor, secretEnvValues } from "../../src/support/redact.js";
+import {
+  isSecretEnv,
+  makeRedactor,
+  redactArgv,
+  secretEnvValues,
+} from "../../src/support/redact.js";
 import {
   collectReport,
   collectSettings,
@@ -160,6 +165,36 @@ describe("credential env vars", () => {
     expect(
       secretEnvValues({ DITTOSH_GITHUB_TOKEN: "ghp_x", OTHER: "y", EMPTY_TOKEN: "" }).sort(),
     ).toEqual(["ghp_x"]);
+  });
+
+  it("hides credential flag values in a command line, both spellings", () => {
+    expect(
+      redactArgv([
+        "server",
+        "execute",
+        "--api-key",
+        "k1",
+        "--url=https://x.example",
+        "SELECT 1",
+        "--api-key=sk_live=abc",
+        "--quiet",
+      ]),
+    ).toEqual({
+      argv: [
+        "server",
+        "execute",
+        "--api-key",
+        "[redacted]",
+        "--url=https://x.example",
+        "SELECT 1",
+        "--api-key=[redacted]",
+        "--quiet",
+      ],
+      secrets: ["k1", "sk_live=abc"],
+    });
+    // A trailing flag with no value, and plain arguments, are left alone.
+    expect(redactArgv(["dql", "--api-key"])).toEqual({ argv: ["dql", "--api-key"], secrets: [] });
+    expect(redactArgv(["dql", "SELECT 1"]).secrets).toEqual([]);
   });
 });
 

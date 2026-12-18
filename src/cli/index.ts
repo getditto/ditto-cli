@@ -1,11 +1,13 @@
 import chalk from "chalk";
 import { Command, CommanderError } from "commander";
 import { sdkDebugLevel } from "../ditto/session.js";
+import { readDotEnv } from "../server/config.js";
 import { isDiagnosticCommand, recordLastError, startStderrTail } from "../support/last-error.js";
-import { makeRedactor, secretEnvValues } from "../support/redact.js";
+import { makeRedactor, redactArgv, secretEnvValues } from "../support/redact.js";
 import { rewriteDefaultSubcommand } from "./default-command.js";
 import { configureDoctorCommand } from "./groups/doctor.js";
 import { openSession, registerDqlGroup } from "./groups/dql/index.js";
+import { registerServerGroup } from "./groups/server/index.js";
 import { registerSkillsGroup } from "./groups/skills/index.js";
 import { registerSystemGroup } from "./groups/system/index.js";
 import { defaultTutorialDeps, registerTutorialCommand } from "./groups/tutorial.js";
@@ -28,7 +30,7 @@ program.exitOverride();
 
 program
   .name("dittosh")
-  .description("The Ditto CLI — run DQL, load sample datasets, install AI agent skills")
+  .description("The Ditto CLI — run DQL locally or on Ditto Server, install AI agent skills")
   .version(CLI_VERSION)
   .option("--no-color", "disable colored output (also: NO_COLOR, CI, non-TTY)")
   .option("--quiet", "suppress informational notes on stderr")
@@ -40,6 +42,9 @@ program
 
 const dql = program.command("dql");
 registerDqlGroup(dql);
+
+const server = program.command("server");
+registerServerGroup(server);
 
 const skills = program.command("skills");
 registerSkillsGroup(skills);
@@ -98,11 +103,17 @@ try {
 const argv = process.argv.slice(2);
 const exitCode = Number(process.exitCode ?? 0);
 if (exitCode !== 0 && exitCode !== 2 && !isDiagnosticCommand(argv)) {
-  const redact = makeRedactor({ secrets: secretEnvValues() });
+  // Secrets passed as flags (`dittosh server --api-key …`) are scrubbed from
+  // the saved stderr and stack too, not just from the command line.
+  const flags = redactArgv(argv);
+  // Credentials in a cwd .env (dittosh server reads it) are scrubbed too.
+  const redact = makeRedactor({
+    secrets: [...secretEnvValues(), ...secretEnvValues(readDotEnv()), ...flags.secrets],
+  });
   recordLastError({
     time: new Date().toISOString(),
     version: CLI_VERSION,
-    command: argv.map(redact),
+    command: flags.argv.map(redact),
     exitCode,
     stderr: stderrTail.lines().map(redact),
     ...(errorStack ? { stack: redact(errorStack) } : {}),

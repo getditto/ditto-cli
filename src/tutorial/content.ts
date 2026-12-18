@@ -36,12 +36,12 @@ export interface Section {
 }
 
 /** Shell parameter expansion, kept out of a JS template placeholder. */
-const TMPDIR_DEFAULT = ["$", "{TMPDIR:-/tmp}"].join("");
+export const TMPDIR_DEFAULT = ["$", "{TMPDIR:-/tmp}"].join("");
 
-const text = (md: string): Block => ({ kind: "text", md: md.trim() });
+export const text = (md: string): Block => ({ kind: "text", md: md.trim() });
 
 /** A bash block the tutorial test executes (shared shell state across blocks). */
-const sh = (code: string, expect?: string[]): Block => ({
+export const sh = (code: string, expect?: string[]): Block => ({
   kind: "code",
   lang: "bash",
   code: code.trim(),
@@ -50,14 +50,14 @@ const sh = (code: string, expect?: string[]): Block => ({
 });
 
 /** A bash block shown to the reader but not executed by the tutorial test. */
-const shManual = (code: string): Block => ({
+export const shManual = (code: string): Block => ({
   kind: "code",
   lang: "bash",
   code: code.trim(),
   run: false,
 });
 
-const listing = (lang: "sql" | "text", code: string): Block => ({
+export const listing = (lang: "sql" | "text", code: string): Block => ({
   kind: "code",
   lang,
   code: code.trim(),
@@ -70,7 +70,7 @@ function upgradeCommand(channel: InstallChannel): string {
     : "brew update && brew upgrade getditto/tap/dittosh";
 }
 
-function channelName(channel: InstallChannel): string {
+export function channelName(channel: InstallChannel): string {
   return channel === "homebrew" ? "Homebrew" : channel === "npm" ? "npm" : "an unknown method";
 }
 
@@ -753,6 +753,117 @@ the CLI, and upgrading the CLI does not automatically update skills.
       ],
     },
     {
+      title: "Query Ditto Server over HTTP",
+      blocks: [
+        text(`
+Everything so far used the local, offline store. \`dittosh server\` instead calls
+the HTTP API of **Ditto Server** (the Big Peer behind your Ditto app) — the same
+API the portal's DQL editor uses. It needs your own app's URL and API key, and
+it reads and writes that app's **real data**, so practice against a development
+app. Nothing is synchronized with the local store; the two are separate.
+
+See what the server commands cover (no account needed):
+`),
+        sh(
+          `
+dittosh server --help
+dittosh server execute --help
+`,
+          ["DITTOSH_SERVER_URL", "remote-execute", "/api/v5/store/execute"],
+        ),
+        text(`
+**Optional — needs a Ditto app.** In the portal, open your app: the URL is the
+**Cloud URL Endpoint** under "Connecting via HTTP" (it looks like
+\`xxxx.cloud.dittolive.app/<app-id>\`), and API keys are created under
+**Auth → New API key**. Read the key without echoing it, so it stays out of your
+shell history and \`ps\`, then check the setup:
+`),
+        shManual(`
+export DITTOSH_SERVER_URL=https://xxxx.cloud.dittolive.app/your-app-id
+read -rs DITTOSH_SERVER_API_KEY && export DITTOSH_SERVER_API_KEY
+dittosh server doctor
+`),
+        text(`
+\`doctor\` checks the configuration, the connection, and the API key with a
+trivial query, and says where each value came from. It exits with code 3 when
+something is wrong. Instead of exporting variables you can put
+\`DITTOSH_SERVER_URL=…\` and \`DITTOSH_SERVER_API_KEY=…\` in a \`.env\` file in the
+directory where you run \`dittosh\`, or pass \`--url\` and \`--api-key\`; exported
+variables win over \`.env\`, and flags win over both.
+
+**Log in as a user instead (optional).** An API key acts for the whole app. If
+your app authenticates users with an Auth Webhook, \`server login\` trades one
+user's app token for a short-lived HTTP token with that user's permissions.
+Use the token *instead of* the API key; with both set, \`dittosh\` stops with
+exit code 2 rather than guess:
+`),
+        shManual(`
+read -rs DITTOSH_SERVER_APP_TOKEN && export DITTOSH_SERVER_APP_TOKEN
+TOKEN=$(dittosh server login --provider your-webhook-provider)
+DITTOSH_SERVER_API_KEY= DITTOSH_SERVER_TOKEN=$TOKEN dittosh server doctor
+`),
+        text(`
+\`doctor\` then reports a token and when it expires. Once it has expired,
+requests fail with exit code 3 and say to run \`server login\` again. The token
+is never saved. Anonymous providers, such as the playground's
+\`__playgroundProvider\`, cannot log in this way.
+
+\`server execute\` takes the same statement, \`--param\`, \`--args\`, \`--file\`,
+stdin, \`--format\`, and \`--out\` options as \`dittosh dql\`, and its results look
+the same. Replace \`customers\` with a collection in your app:
+`),
+        shManual(`
+dittosh server execute "SELECT * FROM customers LIMIT 3"
+dittosh server execute "SELECT count(*) AS n FROM customers WHERE tier = :tier" --param tier=gold
+dittosh server execute "EXPLAIN SELECT * FROM customers WHERE tier = 'gold'"
+dittosh server execute "SELECT * FROM customers LIMIT 20" --out customers.csv
+`),
+        text(`
+Write to a scratch collection, then remove it. Unlike \`EVICT\` in the local
+store, \`DELETE\` on the server removes the document for every device that syncs
+with this app:
+`),
+        shManual(`
+dittosh server execute "INSERT INTO dittosh_tutorial DOCUMENTS ({'_id':'t1','note':'hello'})"
+dittosh server execute "UPDATE dittosh_tutorial SET note = 'updated' WHERE _id = 't1'"
+dittosh server execute "SELECT * FROM dittosh_tutorial WHERE _id = 't1'"
+dittosh server execute "DELETE FROM dittosh_tutorial WHERE _id = 't1'"
+`),
+        text(`
+Mutations print \`OK\` with the transaction ID and the number of documents
+changed (on stderr when piped). Because piped stdout carries only results, the
+local and server commands compose. This copies a product from your local practice store
+to the server (\`--args -\` reads the parameters from stdin; needs \`jq\`):
+`),
+        shManual(`
+dittosh dql "SELECT * FROM products WHERE _id = 'p1'" | jq '{doc: .[0]}' |
+  dittosh server execute "INSERT INTO dittosh_tutorial DOCUMENTS (:doc)" --args -
+dittosh server execute "DELETE FROM dittosh_tutorial WHERE _id = 'p1'"
+`),
+        text(`
+The group covers more of the HTTP API. Each command's \`--help\` shows the request
+it sends and examples:
+
+- \`server remote-execute\`: run a \`SYNC CONTEXT\` statement on connected devices.
+- \`server attachment upload <file>\` and \`server attachment get <id>\`: attachments.
+  \`get --wait 30\` keeps retrying while a blob is still on its way to the server.
+- \`server roles\`, \`server users\`, and \`server webhook-secrets\`: app permissions
+  and authentication-webhook secrets, the same calls the portal makes.
+- \`server revocations create\` and \`list\`: cut off devices by user. A revocation
+  is permanent, and it only holds once your auth webhook rejects that user too.
+- \`server legacy find\`, \`findbyid\`, \`count\`, and \`write\`: the older, pre-DQL
+  store API, for apps still written against it. Its queries name arguments
+  \`$args.name\` instead of \`:name\`. Use \`server execute\` for anything new.
+
+For a longer, step-by-step walkthrough of every server command, generate the
+server tutorial: \`dittosh tutorial --topic server\`.
+
+When you are done, remove the credentials from this terminal:
+`),
+        shManual("unset DITTOSH_SERVER_URL DITTOSH_SERVER_API_KEY DITTOSH_SERVER_APP_TOKEN TOKEN"),
+      ],
+    },
+    {
       title: "Report a problem",
       blocks: [
         text(`
@@ -838,8 +949,25 @@ const TROUBLESHOOTING = `
 | \`.metrics\` says metrics are disabled | Restart the shell; metrics are enabled when the store opens. |
 | Agent skills are not discovered | Confirm the project path, inspect \`skills list\`, and start a fresh session in that AI tool. |
 | Startup warnings alongside results | Native SDK startup messages go to stderr; use stdout for JSON pipelines. |
+| \`dittosh server\` exits with code 3 | Run \`dittosh server doctor\`: it shows where the URL and API key came from and which check failed. |
 | Anything else | Run \`dittosh doctor --report\` and attach the file to a GitHub issue. |
 `;
+
+/** The numbered `## N. Title` sections with their prose and fenced code blocks. */
+export function renderSections(sections: Section[]): string[] {
+  const out: string[] = [];
+  sections.forEach((s, i) => {
+    out.push(`## ${i + 1}. ${s.title}`, "");
+    for (const b of s.blocks) {
+      if (b.kind === "text") {
+        if (b.md) out.push(b.md, "");
+      } else {
+        out.push(`\`\`\`${b.lang}`, b.code, "```", "");
+      }
+    }
+  });
+  return out;
+}
 
 /** Render the tutorial as Markdown. */
 export function renderTutorial(ctx: TutorialContext): string {
@@ -847,20 +975,23 @@ export function renderTutorial(ctx: TutorialContext): string {
   const out: string[] = [];
   out.push("# Ditto CLI: a hands-on tutorial", "");
   out.push(
-    `**Release:** \`dittosh\` ${ctx.cliVersion} (Ditto SDK ${ctx.sdkVersion}) · **Time:** about 35 minutes · **Shell:** Bash or Zsh`,
+    `**Release:** \`dittosh\` ${ctx.cliVersion} (Ditto SDK ${ctx.sdkVersion}) · **Time:** about 40 minutes · **Shell:** Bash or Zsh`,
     "",
   );
   out.push(
     `
 Use the Ditto CLI to explore an offline database, run DQL, import and export
-documents, investigate query performance, watch live system metrics, and install
-skills for AI coding tools. This walkthrough uses a separate practice directory,
-so its database exercises do not change your existing Ditto data.
+documents, investigate query performance, watch live system metrics, query Ditto
+Server over HTTP, and install skills for AI coding tools. This walkthrough uses a
+separate practice directory, so its database exercises do not change your
+existing Ditto data.
 
 The CLI runs DQL locally with an embedded offline license. You do not need a Ditto
-account, database credentials, or a running server. This release does not connect
-to a cloud database or synchronize with other devices. Internet access is needed
-for installation, upgrades, and downloading agent skills.
+account, database credentials, or a running server, and the local store never
+synchronizes with other devices. One optional section shows \`dittosh server\`,
+which queries your own Ditto app over HTTP and needs that app's URL and API key.
+Internet access is needed for installation, upgrades, downloading agent skills,
+and \`dittosh server\`.
 `.trim(),
     "",
   );
@@ -875,16 +1006,7 @@ for installation, upgrades, and downloading agent skills.
     "",
   );
 
-  sections.forEach((s, i) => {
-    out.push(`## ${i + 1}. ${s.title}`, "");
-    for (const b of s.blocks) {
-      if (b.kind === "text") {
-        if (b.md) out.push(b.md, "");
-      } else {
-        out.push(`\`\`\`${b.lang}`, b.code, "```", "");
-      }
-    }
-  });
+  out.push(...renderSections(sections));
 
   out.push("## Quick troubleshooting", "", TROUBLESHOOTING.trim(), "");
   out.push(
