@@ -42,7 +42,7 @@ export async function listSkills(tarball: Buffer): Promise<string[]> {
     const names = new Set<string>();
     await tar.t({
       file: tgz,
-      onentry: (entry) => {
+      onEntry: (entry) => {
         const m = entry.path.match(SKILL_PATH);
         if (m && m[2] === "SKILL.md") names.add(m[1]!);
       },

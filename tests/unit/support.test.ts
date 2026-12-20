@@ -550,7 +550,7 @@ describe("writeArchive", () => {
     const size = await writeArchive(out, work, "r", ["report.md", "report.json"]);
     expect(size).toBe(fs.statSync(out).size);
     const entries: string[] = [];
-    await tar.t({ file: out, onReadEntry: (e) => entries.push(e.path) });
+    await tar.t({ file: out, onEntry: (e) => entries.push(e.path) });
     expect(entries.sort()).toEqual(["r/", "r/report.json", "r/report.md"]);
   });
 
@@ -562,7 +562,7 @@ describe("writeArchive", () => {
     const out = path.join(dir, "report.md");
     await writeArchive(out, work, "report.md", ["report.md", "report.json"]);
     const entries: string[] = [];
-    await tar.t({ file: out, onReadEntry: (e) => entries.push(e.path) });
+    await tar.t({ file: out, onEntry: (e) => entries.push(e.path) });
     expect(entries.sort()).toEqual(["report.md/", "report.md/report.json", "report.md/report.md"]);
   });
 });
