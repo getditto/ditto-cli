@@ -45,7 +45,7 @@ describe.skipIf(!hasDevCredentials)(`e2e: doctor --report (${NO_CREDENTIALS})`, 
     expect(r.stderr).toContain("issues/new");
 
     const names: string[] = [];
-    await tar.t({ file: out, onReadEntry: (e) => names.push(e.path) });
+    await tar.t({ file: out, onEntry: (e) => names.push(e.path) });
     expect(names.sort()).toEqual([
       "report/",
       "report/ditto-support-bundle.tar",

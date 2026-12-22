@@ -10,7 +10,7 @@ import { hasDevCredentials, NO_CREDENTIALS, rmrf, tmpDataDir } from "../helpers/
 
 async function tarEntries(file: string): Promise<string[]> {
   const names: string[] = [];
-  await tar.t({ file, onReadEntry: (e) => names.push(e.path) });
+  await tar.t({ file, onEntry: (e) => names.push(e.path) });
   return names;
 }
 

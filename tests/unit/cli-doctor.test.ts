@@ -106,10 +106,8 @@ async function entries(file: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   await tar.t({
     file,
-    onReadEntry: (e) => {
-      const chunks: Buffer[] = [];
-      e.on("data", (c: Buffer) => chunks.push(c));
-      e.on("end", () => out.set(e.path, Buffer.concat(chunks).toString("utf8")));
+    onEntry: async (e) => {
+      out.set(e.path, await e.text());
     },
   });
   return out;

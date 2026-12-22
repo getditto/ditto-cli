@@ -175,20 +175,14 @@ export async function inspectArchive(file: string, version: string, commit: stri
   let hasCli = false;
   await tar.t({
     file,
-    onReadEntry(entry) {
+    async onEntry(entry) {
       if (entry.type !== "File" && entry.type !== "Directory")
         throw new Error("Unexpected link in release archive");
       if (!entry.path.startsWith("package/") || entry.path.split("/").includes(".."))
         throw new Error("Unsafe archive path");
       if (entry.path === "package/dist/cli.js") hasCli = true;
       if (entry.path === "package/package.json") {
-        let content = "";
-        entry.on("data", (chunk) => {
-          content += chunk;
-        });
-        entry.on("end", () => {
-          metadata = JSON.parse(content);
-        });
+        metadata = JSON.parse(await entry.text());
       }
     },
   });
