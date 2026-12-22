@@ -5,8 +5,10 @@ import { expandTilde, isBogusDataDir, resolveDataDir } from "../../../config/pat
 import {
   DataDirError,
   DittoSession,
+  inspectQuery,
   LockError,
   PlatformError,
+  QueryInspectionUnavailableError,
   TokenError,
 } from "../../../ditto/session.js";
 import { daysUntilExpiry, IdentityError, loadIdentity } from "../../../identity/token.js";
@@ -155,6 +157,47 @@ export function registerDqlGroup(dql: ReturnType<Command["command"]>): void {
 
   configureDoctorCommand(dql.command("doctor"));
   registerSupportBundleCommand(dql, { openSession });
+
+  dql
+    .command("inspect")
+    .description("Expand arguments in one DQL statement without opening a store")
+    .argument("<statement>", "DQL statement to inspect")
+    .option(
+      "-p, --param <name=value>",
+      "bind :name parameters (repeatable; values JSON-parsed, string fallback)",
+      collectParam,
+      [] as string[],
+    )
+    .option(
+      "--args <json>",
+      "bind named parameters from a JSON object or positional parameters from a JSON array ('-' reads stdin, '@file' reads a file)",
+    )
+    .action(async (statement: string, opts: Pick<ExecOpts, "param" | "args">) => {
+      try {
+        if (opts.args === "-" && process.stdin.isTTY) {
+          throw new ParamError("--args - reads JSON from stdin, but stdin is a terminal");
+        }
+        const argsJson = await resolveArgsSource(opts.args, readStdinText);
+        const args = parseParams(
+          opts.param?.map((pair) => pair.replace(/^=/, "")),
+          argsJson,
+          true,
+        );
+        const { expandedQuery } = await inspectQuery(statement, args);
+        console.log(expandedQuery);
+      } catch (err) {
+        if (
+          err instanceof ParamError ||
+          err instanceof PlatformError ||
+          err instanceof QueryInspectionUnavailableError
+        ) {
+          console.error(chalk.red(err.message));
+          process.exitCode = err.exitCode;
+          return;
+        }
+        throw err;
+      }
+    });
 
   dql
     .command("collections")

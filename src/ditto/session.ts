@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import type * as sdk from "@dittolive/ditto";
 import type { Identity } from "../identity/token.js";
+import type { InspectionArguments } from "../query/params.js";
 import { scrubEnvForSdk } from "./sanitize-env.js";
 
 export class LockError extends Error {
@@ -75,6 +76,26 @@ async function loadSdk(): Promise<DittoSdk> {
     }
   }
   return sdkModule;
+}
+
+export class QueryInspectionUnavailableError extends Error {
+  readonly exitCode = 3;
+
+  constructor() {
+    super("Query inspection requires a Ditto Node.js SDK that exports inspectDQLQuery.");
+  }
+}
+
+/** Capture the arguments and expand the statement without creating a session. */
+export async function inspectQuery(
+  statement: string,
+  args?: InspectionArguments,
+): Promise<{ expandedQuery: string; queryArgumentsCBORData: Uint8Array }> {
+  const sdk = await loadSdk();
+  if (!("inspectDQLQuery" in sdk) || typeof sdk.inspectDQLQuery !== "function") {
+    throw new QueryInspectionUnavailableError();
+  }
+  return sdk.inspectDQLQuery(statement, args);
 }
 
 /** DITTOSH_DEBUG → SDK log level: unset/0/false → off, "verbose" → Verbose, anything else → Debug. */

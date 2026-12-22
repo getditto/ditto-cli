@@ -103,6 +103,21 @@ dittosh dql "SELECT _id FROM movies WHERE _id.year = '2001' LIMIT 1" \
   | dittosh dql "SELECT * FROM movies WHERE _id = :id" --args -
 ```
 
+### `dittosh dql inspect` — expand a statement
+
+Print the expanded DQL without executing it or opening a store. Bind named
+arguments with `--param` or a JSON object passed to `--args`. For positional
+`?` placeholders in a SELECT filter, pass a JSON array to `--args`. This command
+requires a Ditto Node SDK with store-free query inspection support.
+
+```bash
+dittosh dql inspect "EVICT FROM orders WHERE status = :status" --param status=closed
+# EVICT FROM orders WHERE status = 'closed'
+
+dittosh dql inspect "SELECT * FROM orders WHERE id = ?" --args '["order-1"]'
+# SELECT * FROM orders WHERE id = 'order-1'
+```
+
 ### `dittosh doctor` (also `dittosh dql doctor`)
 
 Platform/arch, Node version, data-directory writability, token validity + expiry, SDK load, and store-lock probe — with an exit code that says what's wrong.
